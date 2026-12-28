@@ -84,7 +84,7 @@
 //! [`matcha_dark_theme`] is the default theme in every build. A host's own
 //! [`TokenTheme`](matcha_core::TokenTheme), from a `.tmTheme` or
 //! `TokenTheme::builder()`, goes to [`CodeEditor::theme`] and colors either
-//! backend.
+//! backend. [`matcha_light_theme`] is its counterpart for a light background.
 
 #![deny(missing_docs)]
 #![forbid(unsafe_code)]
@@ -162,54 +162,95 @@ pub fn matcha_dark_theme() -> matcha_core::TokenTheme {
     return matcha_core::TokenTheme::from_tm_theme(include_str!("../assets/matcha-dark.tmTheme"))
         .expect("bundled Matcha Dark theme parses");
     #[cfg(not(feature = "syntect"))]
-    matcha_dark_captures()
+    captures(&MATCHA_DARK)
 }
 
-/// Matcha Dark as capture styles, for the build that can't parse the
-/// `.tmTheme`. A test keeps it equal to the asset.
+/// The bundled **Matcha Light** syntax theme: [`matcha_dark_theme`]'s
+/// counterpart for a light background, with the same hue for each kind of
+/// token. Pass it to [`CodeEditor::theme`], and to [`CodeEditor::set_theme`]
+/// when the app turns light.
+#[must_use]
+pub fn matcha_light_theme() -> matcha_core::TokenTheme {
+    #[cfg(feature = "syntect")]
+    return matcha_core::TokenTheme::from_tm_theme(include_str!("../assets/matcha-light.tmTheme"))
+        .expect("bundled Matcha Light theme parses");
+    #[cfg(not(feature = "syntect"))]
+    captures(&MATCHA_LIGHT)
+}
+
+/// A bundled theme's colors, for the build that can't parse the `.tmTheme`s.
+/// Tests keep them equal to the assets.
 #[cfg(any(test, not(feature = "syntect")))]
-fn matcha_dark_captures() -> matcha_core::TokenTheme {
+struct Tokens {
+    foreground: u32,
+    comment: u32,
+    keyword: u32,
+    ty: u32,
+    function: u32,
+    string: u32,
+    constant: u32,
+    attribute: u32,
+    punctuation: u32,
+}
+
+#[cfg(any(test, not(feature = "syntect")))]
+const MATCHA_DARK: Tokens = Tokens {
+    foreground: 0xDFE1E6,
+    comment: 0x6A6F7A,
+    keyword: 0xEC6A88,
+    ty: 0x4FB6C7,
+    function: 0xE0B658,
+    string: 0xA3C76D,
+    constant: 0xB08CE0,
+    attribute: 0xC99668,
+    punctuation: 0x9AA0AB,
+};
+
+#[cfg(any(test, not(feature = "syntect")))]
+const MATCHA_LIGHT: Tokens = Tokens {
+    foreground: 0x24272E,
+    comment: 0x6B707B,
+    keyword: 0xB8174F,
+    ty: 0x006A80,
+    function: 0x855800,
+    string: 0x3A6B00,
+    constant: 0x6F42C1,
+    attribute: 0x9A4600,
+    punctuation: 0x5A606B,
+};
+
+#[cfg(any(test, not(feature = "syntect")))]
+fn captures(tokens: &Tokens) -> matcha_core::TokenTheme {
     use matcha_core::{Rgba, SpanStyle};
-    const fn style(hex: u32, italic: bool) -> SpanStyle {
-        let fg = Rgba { r: (hex >> 16) as u8, g: (hex >> 8) as u8, b: hex as u8, a: 0xff };
-        SpanStyle { fg, bold: false, italic }
-    }
-    const COMMENT: SpanStyle = style(0x6A6F7A, true);
-    const KEYWORD: SpanStyle = style(0xEC6A88, false);
-    const TYPE: SpanStyle = style(0x4FB6C7, false);
-    const FUNCTION: SpanStyle = style(0xE0B658, false);
-    const STRING: SpanStyle = style(0xA3C76D, false);
-    const CONSTANT: SpanStyle = style(0xB08CE0, false);
-    const ATTRIBUTE: SpanStyle = style(0xC99668, false);
-    const PUNCTUATION: SpanStyle = style(0x9AA0AB, false);
+    let rgba = |hex: u32| Rgba { r: (hex >> 16) as u8, g: (hex >> 8) as u8, b: hex as u8, a: 0xff };
     // Every styled vocabulary capture, spelled out rather than left to prefix
     // fallback, so the comparison with the asset covers each one.
-    const CAPTURES: &[(&str, SpanStyle)] = &[
-        ("attribute", ATTRIBUTE),
-        ("comment", COMMENT),
-        ("constant.builtin", CONSTANT),
-        ("constructor", FUNCTION),
-        ("escape", CONSTANT),
-        ("function", FUNCTION),
-        ("function.builtin", FUNCTION),
-        ("function.macro", FUNCTION),
-        ("function.method", FUNCTION),
-        ("keyword", KEYWORD),
-        ("number", CONSTANT),
-        ("operator", KEYWORD),
-        ("punctuation", PUNCTUATION),
-        ("punctuation.bracket", PUNCTUATION),
-        ("punctuation.delimiter", PUNCTUATION),
-        ("string", STRING),
-        ("string.escape", CONSTANT),
-        ("string.special", STRING),
-        ("type", TYPE),
-        ("type.builtin", TYPE),
+    let captures = [
+        ("attribute", tokens.attribute),
+        ("comment", tokens.comment),
+        ("constant.builtin", tokens.constant),
+        ("constructor", tokens.function),
+        ("escape", tokens.constant),
+        ("function", tokens.function),
+        ("function.builtin", tokens.function),
+        ("function.macro", tokens.function),
+        ("function.method", tokens.function),
+        ("keyword", tokens.keyword),
+        ("number", tokens.constant),
+        ("operator", tokens.keyword),
+        ("punctuation", tokens.punctuation),
+        ("punctuation.bracket", tokens.punctuation),
+        ("punctuation.delimiter", tokens.punctuation),
+        ("string", tokens.string),
+        ("string.escape", tokens.constant),
+        ("string.special", tokens.string),
+        ("type", tokens.ty),
+        ("type.builtin", tokens.ty),
     ];
-    CAPTURES
-        .iter()
-        .fold(matcha_core::TokenTheme::builder().foreground(style(0xDFE1E6, false).fg), |b, &(capture, span)| {
-            b.capture(capture, span)
+    captures
+        .into_iter()
+        .fold(matcha_core::TokenTheme::builder().foreground(rgba(tokens.foreground)), |b, (capture, hex)| {
+            b.capture(capture, SpanStyle { fg: rgba(hex), bold: false, italic: capture == "comment" })
         })
         .build()
 }
@@ -250,22 +291,27 @@ pub mod icon {
 
 #[cfg(test)]
 mod tests {
-    /// The compiled-in Matcha Dark theme must parse — the `expect` in
-    /// [`super::matcha_dark_theme`] would otherwise panic in every host that
-    /// takes the default. This is the packaging guard the doc comment promises.
+    /// The compiled-in themes must parse — the `expect`s would otherwise panic
+    /// in every host that takes one. This is the packaging guard
+    /// [`super::matcha_dark_theme`]'s doc comment promises.
     #[test]
-    fn bundled_matcha_dark_theme_parses() {
+    fn bundled_themes_parse() {
         let _ = super::matcha_dark_theme();
+        let _ = super::matcha_light_theme();
     }
 
     #[cfg(feature = "syntect")]
     #[test]
-    fn matcha_dark_captures_match_the_tm_theme() {
-        let asset = super::matcha_dark_theme();
-        let built = super::matcha_dark_captures();
-        for capture in matcha_core::TokenTheme::vocabulary() {
-            assert_eq!(built.resolve(capture), asset.resolve(capture), "{capture}");
+    fn the_built_in_captures_match_the_tm_themes() {
+        for (name, asset, tokens) in [
+            ("dark", super::matcha_dark_theme(), &super::MATCHA_DARK),
+            ("light", super::matcha_light_theme(), &super::MATCHA_LIGHT),
+        ] {
+            let built = super::captures(tokens);
+            for capture in matcha_core::TokenTheme::vocabulary() {
+                assert_eq!(built.resolve(capture), asset.resolve(capture), "{name} {capture}");
+            }
+            assert_eq!(built.foreground(), asset.foreground(), "{name}");
         }
-        assert_eq!(built.foreground(), asset.foreground());
     }
 }
