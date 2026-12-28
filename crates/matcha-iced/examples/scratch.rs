@@ -7,6 +7,7 @@
 //! cargo run -p matcha-iced --features lsp,tree-sitter --example scratch -- --capture-folds out.png   # …all folds collapsed
 //! cargo run -p matcha-iced --features lsp,tree-sitter --example scratch -- --capture-find out.png    # …find+replace bar open
 //! cargo run -p matcha-iced --features lsp,tree-sitter --example scratch -- --capture-whitespace out.png  # whitespace marks
+//! cargo run -p matcha-iced --features lsp,tree-sitter --example scratch -- --light --capture out.png # any of these in the light theme
 //! cargo run -p matcha-iced --features lsp,tree-sitter --example scratch -- --large 100               # a 100 MB document
 //! ```
 //!
@@ -20,7 +21,8 @@
 //! In the window, Ctrl+S (Cmd+S on macOS) writes the file and tells the server; rust-analyzer
 //! then re-runs `cargo check`, and the button by the status line turns that off and on through
 //! `Client::configure`. Ctrl+Shift+W (Cmd+Shift+W) shows or hides the whitespace marks: `·` for
-//! a space, `→` for a tab. Ctrl+I (Cmd+I) turns the inlay hints off and on. The line under the
+//! a space, `→` for a tab. Ctrl+Shift+T (Cmd+Shift+T) switches between the dark and the light
+//! theme; `--light` starts in the light one. Ctrl+I (Cmd+I) turns the inlay hints off and on. The line under the
 //! status shows the server's latest log line. Closing the window shuts the server down first.
 //!
 //! The captures, `record_showcase` and the browser window use the demo language server
@@ -183,6 +185,8 @@ pub struct App {
     hints: bool,
     /// Whether the editor draws whitespace marks; Ctrl+Shift+W flips it.
     show_whitespace: bool,
+    /// Whether the app is light; Ctrl+Shift+T flips it.
+    light: bool,
     /// Where Ctrl+S writes the document.
     #[cfg(not(target_family = "wasm"))]
     file: Option<std::path::PathBuf>,
@@ -219,6 +223,8 @@ pub enum Message {
     Lsp(lsp::client::Event),
     /// Show or hide the whitespace marks.
     ToggleWhitespace,
+    /// Switch between the dark and the light theme.
+    ToggleTheme,
     /// Turn inlay hints off or on.
     ToggleHints,
     /// Write the document to its file and tell the server.
@@ -307,6 +313,7 @@ impl App {
             log: String::new(),
             hints: true,
             show_whitespace: false,
+            light: false,
             #[cfg(not(target_family = "wasm"))]
             file: None,
             #[cfg(not(target_family = "wasm"))]
@@ -389,6 +396,16 @@ impl App {
                 self.editor.set_show_whitespace(self.show_whitespace);
                 Task::none()
             }
+            Message::ToggleTheme => {
+                self.light = !self.light;
+                // The interface follows `theme`; the syntax colors are the app's to swap.
+                self.editor.set_theme(if self.light {
+                    matcha_iced::matcha_light_theme()
+                } else {
+                    matcha_iced::matcha_dark_theme()
+                });
+                Task::none()
+            }
             Message::ToggleHints => {
                 self.hints = !self.hints;
                 self.editor.set_inlay_hints(self.hints);
@@ -456,6 +473,11 @@ impl App {
         }
     }
 
+    /// The iced theme: Matcha Dark or Matcha Light.
+    pub fn theme(&self) -> Theme {
+        if self.light { matcha_light() } else { matcha_dark() }
+    }
+
     /// The window: the editor over the status row and the server's latest log line.
     pub fn view(&self) -> Element<'_, Message> {
         let status = text(self.status.as_str()).size(12).font(matcha_iced::DEFAULT_FONT);
@@ -504,7 +526,7 @@ fn close_requests() -> Subscription<Message> {
 }
 
 /// The app's chords, each with Ctrl (Cmd on macOS), without Alt and not repeated: Shift+W
-/// toggles the whitespace marks, I the inlay hints, and S saves. The editor binds none of them,
+/// toggles the whitespace marks, Shift+T the theme, I the inlay hints, and S saves. The editor binds none of them,
 /// so they reach `keyboard::listen`.
 fn chord(event: keyboard::Event) -> Option<Message> {
     let keyboard::Event::KeyPressed { key: Key::Character(c), modifiers, repeat: false, .. } = event else {
@@ -515,6 +537,7 @@ fn chord(event: keyboard::Event) -> Option<Message> {
     }
     match (c.to_ascii_lowercase().as_str(), modifiers.shift()) {
         ("w", true) => Some(Message::ToggleWhitespace),
+        ("t", true) => Some(Message::ToggleTheme),
         ("i", false) => Some(Message::ToggleHints),
         #[cfg(not(target_family = "wasm"))]
         ("s", false) => Some(Message::Save),
@@ -603,8 +626,21 @@ pub fn matcha_dark() -> Theme {
     )
 }
 
-fn theme(_state: &App) -> Theme {
-    matcha_dark()
+/// The light counterpart, matching the `Matcha Light` syntax theme.
+fn matcha_light() -> Theme {
+    use iced::theme::palette::Seed;
+    use iced::Color;
+    Theme::custom(
+        "Matcha Light".to_string(),
+        Seed {
+            background: Color::WHITE,
+            text: Color::from_rgb8(0x24, 0x27, 0x2e),    // #24272E
+            primary: Color::from_rgb8(0xb8, 0x17, 0x4f), // rose accent
+            success: Color::from_rgb8(0x3a, 0x6b, 0x00), // green
+            warning: Color::from_rgb8(0x85, 0x58, 0x00), // amber
+            danger: Color::from_rgb8(0xb5, 0x20, 0x0d),  // red
+        },
+    )
 }
 
 /// The native window: rust-analyzer over stdio, on a file in its crate.
@@ -799,20 +835,35 @@ fn headless(text: &str, now: Instant) -> (App, Option<lsp::client::Events>) {
     }
 }
 
+/// Whether `--light` was passed.
+fn light_requested() -> bool {
+    std::env::args().any(|arg| arg == "--light")
+}
+
 /// Settle `app` and render its editor to `path`.
 fn capture(mut app: App, events: Option<lsp::client::Events>, now: Instant, path: &str) {
     if let Some(mut events) = events {
         app.settle(&mut events, now);
     }
-    let (w, h) = capture::render_to_png(app.editor_view(), 900, 560, &matcha_dark(), &[], path);
+    if light_requested() {
+        let _ = app.update(Message::ToggleTheme, now);
+    }
+    let (w, h) = capture::render_to_png(app.editor_view(), 900, 560, &app.theme(), &[], path);
     eprintln!("captured {w}x{h} -> {path}");
 }
 
 /// Opens the window titled `title` on the app `boot` makes.
 fn window(title: String, boot: impl Fn() -> (App, Task<Message>) + 'static) -> iced::Result {
+    let boot = move || {
+        let (mut app, task) = boot();
+        if light_requested() {
+            let _ = app.update(Message::ToggleTheme, Instant::now());
+        }
+        (app, task)
+    };
     let app = iced::application::timed(boot, App::update, App::subscription, App::view)
         .title(move |_: &App| title.clone())
-        .theme(theme);
+        .theme(App::theme);
     // The close request shuts the server down before the window goes.
     #[cfg(not(target_family = "wasm"))]
     let app = app.exit_on_close_request(false);
