@@ -4,6 +4,8 @@
 [![crates.io](https://img.shields.io/crates/v/matcha-iced)](https://crates.io/crates/matcha-iced)
 [![docs.rs](https://img.shields.io/docsrs/matcha-iced)](https://docs.rs/matcha-iced)
 
+<p align="center"><img src="docs/assets/logo.svg" width="160" alt="matcha logo"></p>
+
 A from-scratch code-editor widget for [iced](https://iced.rs) — a headless
 editing engine plus an `iced::advanced::Widget` that renders it.
 

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -3 256 256" role="img" aria-label="Matcha">
+  <title>Matcha</title>
+  <!-- cup -->
+  <path fill="#434955" d="M24 88C24 150 62 196 108 196H148C194 196 232 150 232 88Z"/>
+  <!-- shaded side -->
+  <path fill="#2D313A" d="M232 88C232 150 194 196 148 196H132C168 184 190 146 194 88Z"/>
+  <!-- rim and inner wall -->
+  <ellipse fill="#434955" cx="128" cy="88" rx="104" ry="34"/>
+  <ellipse fill="#2D313A" cx="128" cy="88" rx="94" ry="27"/>
+  <!-- matcha -->
+  <ellipse fill="#A3CF62" cx="128" cy="92.5" rx="87" ry="21.5"/>
+  <ellipse fill="#5B8C35" cx="156" cy="85.5" rx="34" ry="8.4"/>
+</svg>
