@@ -161,7 +161,8 @@ cargo add matcha-core --no-default-features
 cargo add tree-sitter-rust
 ```
 
-The default theme is the bundled Matcha Dark. `.theme(..)` takes your own
+The default theme is the bundled Matcha Dark; `matcha_light_theme()` is its
+counterpart for light backgrounds. `.theme(..)` takes one of those or your own
 `TokenTheme`, parsed from a `.tmTheme` (`TokenTheme::from_tm_theme`, which
 needs `syntect`) or built in code:
 
