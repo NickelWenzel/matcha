@@ -3,93 +3,93 @@
 [![CI](https://github.com/NickelWenzel/matcha/actions/workflows/ci.yml/badge.svg)](https://github.com/NickelWenzel/matcha/actions/workflows/ci.yml)
 [![crates.io](https://img.shields.io/crates/v/matcha-iced)](https://crates.io/crates/matcha-iced)
 [![docs.rs](https://img.shields.io/docsrs/matcha-iced)](https://docs.rs/matcha-iced)
+[![crates.io](https://img.shields.io/crates/v/matcha-iced)](https://crates.io/crates/matcha-iced)
+[![docs.rs](https://img.shields.io/docsrs/matcha-iced)](https://docs.rs/matcha-iced)
 
 <p align="center"><img src="docs/assets/logo.svg" width="160" alt="matcha logo"></p>
 
-A from-scratch code-editor widget for [iced](https://iced.rs) — a headless
-editing engine plus an `iced::advanced::Widget` that renders it.
+A batteries-included code-editor widget for [iced](https://iced.rs) consisting of a
+headless editing engine plus an `iced::advanced::Widget` that renders it.
 
-matcha began as a fork of [scrive](https://github.com/robbym/scrive) by Robby Madruga.
+![The matcha editor: syntax highlighting, multi-cursor rename, find and replace with match navigation and replace-all, code folding, and language-server features (inlay hints, hover, completion, signature help, diagnostics, goto definition and rename), then the whitespace marks](https://raw.githubusercontent.com/NickelWenzel/matcha/master/docs/showcase.gif)
 
-![The matcha editor: syntax highlighting, multi-cursor rename, find and replace with match navigation and replace-all, code folding, and language-server features — inlay hints, hover, completion, signature help, diagnostics, goto definition and rename — then the whitespace marks](https://raw.githubusercontent.com/NickelWenzel/matcha/master/docs/showcase.gif)
-
-<sub>Recorded deterministically, headless — the demo renders itself, no external tools:
+<sub>The demo renders itself headlessly, with no external tools, and every run gives the same recording:
 `cargo run -p matcha-iced --features lsp,tree-sitter --example record_showcase --release -- docs/showcase.gif`</sub>
 
-Three crates, with every dependency pointing one way:
+There are three crates:
 
-- **`matcha-core`** — the headless engine: a rope-backed buffer, atomic
-  multi-range transactions with mechanically-derived undo/redo, selections and
-  multi-cursor, tracked-range decorations (diagnostics, find matches, snippet
-  stops), an incremental syntax-highlight cache, folding, and the
-  language-intelligence controllers. Imports no GUI crate.
-- **`matcha-iced`** — an `iced::advanced::Widget` wrapping the core: gutter and
-  line numbers, N-caret selections, syntax highlighting, bracket-pair colors and
-  matching, indent guides, diagnostic squiggles, code folding, and the
-  completion / hover / signature-help popups. Depends on `matcha-core`; the
-  dependency never points back.
-- **`matcha-lsp`** — a Language Server Protocol client. It owns the connection
+- **`matcha-core`** is the headless engine. It has the rope-backed buffer,
+  transactions with undo/redo, selections and multi-cursor, decorations that
+  follow the text (diagnostics, find matches, snippet stops), an incremental
+  syntax-highlight cache, folding, and the language-intelligence controllers.
+  It imports no GUI crate.
+- **`matcha-iced`** is the widget. It draws the text, gutter, carets,
+  selections, bracket-pair colors, indent guides, diagnostic squiggles and fold
+  chevrons, plus the completion, hover and signature-help popups. It depends on
+  `matcha-core`, never the other way around.
+- **`matcha-lsp`** is a Language Server Protocol client. It owns the connection
   to the server (a child process, TCP, a WebSocket, or an in-process server),
   keeps the server's copy of each open document in sync, and turns its replies
-  into per-document updates. Depends on `matcha-core` and no GUI crate;
+  into per-document updates. It depends on `matcha-core` and no GUI crate.
   `matcha-iced` pulls it in behind its `lsp` feature.
 
 ## Features
 
-- **Rope-backed buffer** with an O(1) snapshot for background work; the
-  document-size envelope is bounded only by the u32 offset space, not a load cap.
-- **Atomic transactions with undo/redo** — every edit is one transaction with a
-  mechanically-derived inverse, and undo/redo flow through the same
-  view-rebase path as forward edits.
-- **Multi-cursor** editing, column (box) selection, and word-wise motion.
+- **Rope-backed buffer.** Background work gets an O(1) snapshot. Text offsets
+  are `u32`, and that is the only limit on document size.
+- **Atomic transactions.** Every edit is one transaction, and matcha derives its
+  inverse from the edit itself. Undo and redo update the view through the same
+  code as forward edits.
+- **Multi-cursor editing**, with column (box) selection and word-wise motion.
 - **Syntax highlighting** from [syntect](https://github.com/trishume/syntect)
   `.sublime-syntax` grammars or [tree-sitter](https://tree-sitter.github.io)
-  grammars, picked per editor. It is incremental and windowed to the viewport,
-  and the app supplies the grammar and theme (the core ships neither).
-- **Bracket-pair colorization, matching, and indent guides** — optionally
-  comment/string-aware, so brackets inside line comments, strings, and char
-  literals are skipped (opt-in per language; line-local).
-- **Code folding** — foldable ranges, gutter chevrons, nested and inline
-  (sub-line) collapse, and fold-aware movement.
-- **Visible whitespace** (optional) — spaces drawn as `·` and tabs as `→`.
-- **Find and replace** — literal, whole-word, or regex search (with `$1` capture
-  groups in the replacement), find-in-selection, case-preserving replace, and
-  replace / replace-all as a single undo step. The match set is repaired per
-  edit, so results never go stale.
-- **Language intelligence** — completion, snippets, signature help, and hover,
-  exposed as trait seams the integrating application implements.
-- **Language servers** (the `lsp` feature) — one client per server, many
-  documents per client: incremental sync (including undo), diagnostics,
-  completion, signature help, hover, goto definition, rename across files,
-  formatting, and inlay hints. Late replies are dropped, never applied to text
-  that moved. The client runs the server over stdio, TCP, a WebSocket, or
-  in-process, restarts it when it crashes, and shuts it down cleanly.
-- **Diagnostics** — squiggles, a diagnostic hover, and scrollbar overview marks.
+  grammars, picked per editor. It is incremental and only covers the viewport.
+  The app supplies the grammar. `matcha-iced` comes with a default theme, and
+  `matcha-core` with none.
+- **Bracket-pair colors, bracket matching and indent guides.** Per language, you
+  can opt in to skipping brackets inside line comments, strings and char
+  literals. That check looks at one line at a time.
+- **Code folding** with gutter chevrons, nested folds, folds within a line, and
+  caret movement that respects them.
+- **Visible whitespace** (optional). Spaces are drawn as `·` and tabs as `→`.
+- **Find and replace** by literal text, whole word or regex, with `$1` capture
+  groups in the replacement. You can search within a selection and preserve case
+  when replacing. Replace-all is a single undo step. Each edit repairs the match
+  set around it, so highlighted matches stay current. The editor highlights at
+  most 10,000 matches, but replace-all covers every one.
+- **Language intelligence.** Your application answers completion, signature help
+  and hover, either by implementing a trait or by replying to a request later.
+  Completions can insert snippets.
+- **Language servers** (the `lsp` feature). One client per server handles many
+  documents, with incremental sync (including undo), diagnostics, completion, signature help,
+  hover, goto definition, rename across files, formatting and inlay hints. If
+  the text moved while a reply was in flight, the client drops the reply. It
+  also restarts a server that crashes.
+- **Diagnostics** as squiggles, hover text and scrollbar marks.
 
-Every derived position — a caret, a find match, a diagnostic, a snippet stop — is
-moved through a windowed or O(log n) update per keystroke, so no editing
-operation scales with the size of the document.
+On each keystroke, carets, find matches, diagnostics and snippet stops move
+through a windowed or O(log n) update, so typing doesn't slow down as the
+document grows. Starting a search and replace-all still scan the whole text.
 
 ## Design
 
-The load-bearing idea is **one fact, one owner**: every derived position moves
-through a single mapping function on every edit, and every change is one atomic
-transaction with a mechanically-derived inverse — so the class of bug where two
-copies of one fact drift apart cannot occur, on the forward path or on undo.
+Each fact has one owner. Every derived position moves through a single mapping
+function on every edit, and every change is one atomic transaction with an
+inverse derived from it. Two copies of the same fact therefore can't drift
+apart, whether you are editing or undoing.
 
-The editor is a direct `iced::advanced::Widget` rather than a `canvas::Program`,
-because only the low-level widget API participates in iced's focus/operation
-protocol. The low-level `Editor` is a **controlled widget**: it borrows the
-`Document` immutably for drawing and emits semantic actions (`Type`, `Move`,
-`Undo`, …); the application owns the `Document` and applies the actions, so the
-widget never mutates state behind the app's back. The `CodeEditor` tier wraps
-that widget, owns the `Document` itself, and runs the plumbing for you.
+The editor is an `iced::advanced::Widget` rather than a `canvas::Program`,
+because only the low-level widget API takes part in iced's focus and operation
+protocol. The low-level `Editor` is a controlled widget. It borrows the
+`Document` immutably to draw it and emits actions such as `Type`, `Move` and
+`Undo`. Your application owns the `Document` and applies them. `CodeEditor`
+wraps that widget, owns the `Document` itself, and does the plumbing for you.
 
 ## Quick start
 
-`CodeEditor` owns the document and runs highlighting, find, focus, and language
-intelligence internally — integrating is three wires plus registering the
-bundled font:
+`CodeEditor` owns the document and runs highlighting, find, focus and language
+intelligence itself. You wire up `update`, `view` and `subscription`, and
+register the bundled font:
 
 ```rust
 use iced::time::Instant;
@@ -114,12 +114,14 @@ impl App {
 }
 ```
 
-Attach a grammar with `.language(grammar)` (highlighting is coloured at load, no
-scroll needed) and override defaults with `.theme(..)`, `.find(..)`,
-`.completions(..)`, `.hover(..)`, and `.signature(..)`. For full control, drop to
-the low-level `Editor` widget. The host **must** register the bundled font —
-`iced::application(..).fonts([matcha_iced::CODICON_FONT])` — so the fold chevrons
-and find-bar icons render.
+Attach a grammar with `.language(grammar)` (the text is colored as soon as it
+loads) and override defaults with `.theme(..)`, `.find(..)`,
+`.completions(..)`, `.hover(..)`, and `.signature(..)`. For full control, use
+the low-level `Editor` widget.
+
+You **must** register the bundled font with
+`iced::application(..).fonts([matcha_iced::CODICON_FONT])`. Without it, the fold
+chevrons and find-bar icons don't render.
 
 ## Syntax highlighting
 
@@ -128,7 +130,7 @@ You pick one per editor, both produce the same spans, and one `TokenTheme`
 colors both.
 
 | feature       | default | grammar                      | the app supplies                                    |
-|---------------|---------|------------------------------|-----------------------------------------------------|
+| ------------- | ------- | ---------------------------- | --------------------------------------------------- |
 | `syntect`     | on      | `matcha_core::SyntaxDef`     | a `.sublime-syntax` file                            |
 | `tree-sitter` | off     | `matcha_core::TreeSitterDef` | a grammar crate's `LANGUAGE` and a highlights query |
 
@@ -202,13 +204,13 @@ Enable the `lsp` feature and `matcha_iced::lsp` re-exports the client. An
 `lsp::Client` talks to one server over a connection it owns, and the builder's
 last call picks the transport:
 
-| call | transport | targets |
-|------|-----------|---------|
-| `.stdio(command)` | spawns the server and talks over its stdin and stdout | native |
-| `.connect(address)` | TCP: dials a server that listens | native |
-| `.listen(socket_addr)` | TCP: waits for the server to dial in | native |
-| `.websocket(url)` | `ws://` or `wss://`, one JSON-RPC message per text frame (the `lsp-websocket` feature) | native and browser |
-| `.memory(connection)` | an in-process server on an `lsp::lsp_server::Connection` | every target |
+| call                   | transport                                                                              | targets            |
+| ---------------------- | -------------------------------------------------------------------------------------- | ------------------ |
+| `.stdio(command)`      | spawns the server and talks over its stdin and stdout                                  | native             |
+| `.connect(address)`    | TCP: dials a server that listens                                                       | native             |
+| `.listen(socket_addr)` | TCP: waits for the server to dial in                                                   | native             |
+| `.websocket(url)`      | `ws://` or `wss://`, one JSON-RPC message per text frame (the `lsp-websocket` feature) | native and browser |
+| `.memory(connection)`  | an in-process server on an `lsp::lsp_server::Connection`                               | every target       |
 
 The call returns the client and a stream of events. Run the stream as a task
 and hand each event back to the client:
@@ -224,7 +226,7 @@ let task = Task::run(events, Message::Lsp);
 // After every editor update: sync. The client sends what the edit needs.
 let task = editor.update(event, now).map(Message::Editor);
 let synced = editor.sync_lsp(&mut client);
-// synced.jump: a hint's label part in another tab — call that editor's jump().
+// synced.jump: a hint's label part in another tab, so call that editor's jump().
 
 // For every event from the stream.
 for update in client.receive(event) {
@@ -232,7 +234,7 @@ for update in client.receive(event) {
         lsp::Update::Document(document) => {
             // Route to the editor whose document().doc_id() == document.doc_id().
             let applied = editor.apply_lsp(&mut client, document);
-            // applied.jump: a definition in another tab — call that editor's jump().
+            // applied.jump: a definition in another tab, so call that editor's jump().
         }
         lsp::Update::Status(status) => {}   // Starting, Running, Restarting, Stopped
         lsp::Update::Log(entry) => {}       // stderr, window/logMessage, window/showMessage
@@ -246,16 +248,16 @@ for update in client.receive(event) {
 When the server crashes or the connection drops, requests in flight settle
 empty at once, and the client brings the server back with the editors still
 attached: stdio spawns it again, `connect` and `websocket` dial again. By
-default it gives up when a fifth loss falls within 3 minutes; `.restart(..)`
+default it gives up when a fifth loss falls within 3 minutes. `.restart(..)`
 changes that, and `client.restart()` tries again by hand. An in-process server
 and a `listen` client are never brought back.
 
 `client.shutdown()` sends `shutdown` and `exit`. Over stdio, TCP and WebSocket
 the client then gives the server a grace period to go before it kills the
-process or closes the connection; an in-process server gets both messages
+process or closes the connection. An in-process server gets both messages
 without any wait. Hand the documents `shutdown()` returns to `apply_lsp`, and
 exit the app on `Status::Stopped(Reason::Shutdown)`. Dropping the client sends
-the same goodbye; over stdio, TCP and WebSocket a worker thread runs it, and
+the same goodbye. Over stdio, TCP and WebSocket a worker thread runs it, and
 the process exit can cut it short.
 
 Inlay hints are opt-in per editor: `.inlay_hints(true)`, or `set_inlay_hints` at
@@ -276,35 +278,43 @@ cargo run -p matcha-iced --features tree-sitter --example tree_sitter   # the qu
 cargo run -p matcha-iced --features lsp --example lsp   # two tabs on a scripted language server
 ```
 
-`scratch` opens a real editor on rust-analyzer — type, select, find (Ctrl+F),
-fold, and undo/redo, with hover, completion, signature help, F12 and F2. Without
-a path it opens a sample Rust document in a scratch crate it writes to the temp
-directory. It needs rust-analyzer on `PATH`; without it, the window runs an
-in-process demo server and the status line says why. It shows the server's
-status and latest log line under the editor, restarts it if it crashes, and
-shuts it down when the window closes. Ctrl+S (Cmd+S on macOS) saves, and
-rust-analyzer's `cargo check` diagnostics refresh then; the button by the status
-line turns check-on-save off and on. Ctrl+I toggles the inlay hints, and
-Ctrl+Shift+W the whitespace marks: `·` for a space, `→` for a tab. `lsp` shows
-the traffic panel next to the editor. Press F12 on `greet`, F2 to rename it
-across both files, or Shift+Alt+F to format. Its main.rs shows inlay hints:
-Ctrl+click `name:` to jump to the parameter, double-click `: String` to insert
-it, and Ctrl+I to turn them off and on.
+`scratch` is a working editor on rust-analyzer. You can type, select, find
+(Ctrl+F), fold and undo, with hover, completion, signature help, goto definition
+(F12) and rename (F2). Without a path it opens a sample Rust document in a
+scratch crate that it writes to the temp directory.
+
+It needs rust-analyzer on `PATH`. Without it, the window runs an in-process demo
+server and the status line says why. The server's status and latest log line sit
+under the editor. `scratch` restarts the server if it crashes and shuts it down
+when the window closes.
+
+Ctrl+S (Cmd+S on macOS) saves, which also refreshes rust-analyzer's `cargo check`
+diagnostics. The button by the status line turns check-on-save off and on. Ctrl+I
+toggles the inlay hints and Ctrl+Shift+W the whitespace marks.
+
+`lsp` shows the traffic panel next to the editor. Press F12 on `greet` to jump to
+its definition, F2 to rename it across both files, or Shift+Alt+F to format. Its
+main.rs shows inlay hints. Ctrl+click `name:` to jump to the parameter,
+double-click `: String` to insert it, and press Ctrl+I to turn the hints off and
+on.
 
 ## Web (wasm32)
 
-All three crates build for `wasm32-unknown-unknown`, and every example runs in
-the browser; there `scratch` talks to the demo server. The web has no system
-fonts, so on wasm32 the editor's default font is the bundled Fira Code ([`FIRA_CODE_FONT`](https://docs.rs/matcha-iced/latest/matcha_iced/constant.FIRA_CODE_FONT.html)), with its ligatures,
-which `required_fonts()` includes there. Enable iced's `fira-sans` feature for
-UI text such as the find bar, and `webgl` for browsers without WebGPU. There
-are no threads, so a large document is highlighted on the UI thread instead of
-the background pool. The LSP client works in the browser over a WebSocket
-(`lsp-websocket`) or against an in-process server; stdio and TCP are native
+All three crates build for `wasm32-unknown-unknown`, and the examples above run
+in the browser, where `scratch` talks to the demo server.
+
+The web has no system fonts, so on wasm32 the editor defaults to the bundled Fira
+Code ([`FIRA_CODE_FONT`](https://docs.rs/matcha-iced/latest/matcha_iced/constant.FIRA_CODE_FONT.html)),
+ligatures included, and `required_fonts()` contains it. Enable iced's `fira-sans` feature for
+UI text such as the find bar, and `webgl` for browsers without WebGPU.
+
+There are no threads, so matcha highlights a large document on the UI thread
+instead of the background pool. The LSP client works in the browser over a WebSocket
+(`lsp-websocket`) or against an in-process server. Stdio and TCP are native
 only.
 
-Tree-sitter grammars build for the browser too, with one caveat for older
-grammar crates; see [Tree-sitter on wasm32](#tree-sitter-on-wasm32).
+Tree-sitter grammars build for the browser too, but older grammar crates need
+extra C flags. See [Tree-sitter on wasm32](#tree-sitter-on-wasm32).
 
 Serve an example as a web app with [Trunk](https://trunkrs.dev) (it fetches
 the matching `wasm-bindgen` itself):
@@ -316,6 +326,10 @@ trunk serve --release --example lsp --features lsp
 eval "$(../../scripts/wasm-cflags.sh)"   # tree-sitter-rust needs the wasm libc headers
 trunk serve --release --example scratch --features lsp,tree-sitter
 ```
+
+## Acknowledgements
+
+matcha began as a fork of [scrive](https://github.com/robbym/scrive) by Robby Madruga.
 
 ## License
 
