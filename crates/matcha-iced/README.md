@@ -3,8 +3,6 @@
 [![CI](https://github.com/NickelWenzel/matcha/actions/workflows/ci.yml/badge.svg)](https://github.com/NickelWenzel/matcha/actions/workflows/ci.yml)
 [![crates.io](https://img.shields.io/crates/v/matcha-iced)](https://crates.io/crates/matcha-iced)
 [![docs.rs](https://img.shields.io/docsrs/matcha-iced)](https://docs.rs/matcha-iced)
-[![crates.io](https://img.shields.io/crates/v/matcha-iced)](https://crates.io/crates/matcha-iced)
-[![docs.rs](https://img.shields.io/docsrs/matcha-iced)](https://docs.rs/matcha-iced)
 
 A batteries-included code-editor widget for [iced](https://iced.rs) consisting of a
 headless editing engine plus an `iced::advanced::Widget` that renders it.
@@ -87,6 +85,20 @@ wraps that widget, owns the `Document` itself, and does the plumbing for you.
 
 ## Quick start
 
+`matcha-iced` isn't on crates.io yet, because it needs iced 0.15, which isn't
+released. Until then, take matcha and iced from git. The patch has to be in your
+own `Cargo.toml`, with the iced `rev` that matcha's workspace `Cargo.toml` uses:
+
+```toml
+[dependencies]
+iced = "0.15.0-dev"
+matcha-iced = { git = "https://github.com/NickelWenzel/matcha" }
+matcha-core = { git = "https://github.com/NickelWenzel/matcha" } # for grammars and themes
+
+[patch.crates-io]
+iced = { git = "https://github.com/iced-rs/iced", rev = "10e9b995eb5af74dbac08ed62b01971fe7e495b2" }
+```
+
 `CodeEditor` owns the document and runs highlighting, find, focus and language
 intelligence itself. You wire up `update`, `view` and `subscription`, and
 register the bundled font:
@@ -157,12 +169,15 @@ let editor = CodeEditor::new(source).language(grammar);
 `tree_sitter_rust::LANGUAGE` goes in as it is, with no `.into()`. `.language`
 takes anything that converts into a `matcha_core::Grammar`, and so does
 `Document::set_syntax` when you drive the core without the widget. For a
-tree-sitter-only build with no syntect in the dependency tree:
+tree-sitter-only build with no syntect in the dependency tree, change the
+dependencies from the quick start and keep the patch:
 
-```bash
-cargo add matcha-iced --no-default-features --features tree-sitter
-cargo add matcha-core --no-default-features
-cargo add tree-sitter-rust
+```toml
+[dependencies]
+iced = "0.15.0-dev"
+matcha-iced = { git = "https://github.com/NickelWenzel/matcha", default-features = false, features = ["tree-sitter"] }
+matcha-core = { git = "https://github.com/NickelWenzel/matcha", default-features = false }
+tree-sitter-rust = "0.24"
 ```
 
 The default theme is the bundled Matcha Dark. `matcha_light_theme()` is its
@@ -330,7 +345,7 @@ All three crates build for `wasm32-unknown-unknown`, and the examples above run
 in the browser, where `scratch` talks to the demo server.
 
 The web has no system fonts, so on wasm32 the editor defaults to the bundled Fira
-Code ([`FIRA_CODE_FONT`](https://docs.rs/matcha-iced/latest/matcha_iced/constant.FIRA_CODE_FONT.html)),
+Code (`FIRA_CODE_FONT`),
 ligatures included, and `required_fonts()` contains it. Enable iced's `fira-sans` feature for
 UI text such as the find bar, and `webgl` for browsers without WebGPU.
 
