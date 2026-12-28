@@ -85,6 +85,9 @@
 //! [`TokenTheme`](matcha_core::TokenTheme), from a `.tmTheme` or
 //! `TokenTheme::builder()`, goes to [`CodeEditor::theme`] and colors either
 //! backend. [`matcha_light_theme`] is its counterpart for a light background.
+//!
+//! The rest of the interface follows the app's [`iced::Theme`], light or dark;
+//! [`CodeEditor::style`] customizes it, color by color. See [`style`].
 
 #![deny(missing_docs)]
 #![forbid(unsafe_code)]
@@ -98,10 +101,12 @@ mod highlight_pool;
 pub mod keymap;
 pub mod metrics;
 pub mod popup;
+pub mod style;
 
 pub use code_editor::{CodeEditor, Event};
 pub use editor::{default_autoscroll_margin, Action, Editor, Wake, SCROLLBAR_WIDTH};
 pub use metrics::Metrics;
+pub use style::Style;
 
 /// The Language Server Protocol client, re-exported so a host names one crate:
 /// `matcha_iced::lsp::Client`, `matcha_iced::lsp::client::Events`, `matcha_iced::lsp::update`.
@@ -168,7 +173,8 @@ pub fn matcha_dark_theme() -> matcha_core::TokenTheme {
 /// The bundled **Matcha Light** syntax theme: [`matcha_dark_theme`]'s
 /// counterpart for a light background, with the same hue for each kind of
 /// token. Pass it to [`CodeEditor::theme`], and to [`CodeEditor::set_theme`]
-/// when the app turns light.
+/// when the app turns light: the editor's interface follows the app's
+/// [`iced::Theme`] by itself, but its syntax colors don't.
 #[must_use]
 pub fn matcha_light_theme() -> matcha_core::TokenTheme {
     #[cfg(feature = "syntect")]
