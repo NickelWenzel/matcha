@@ -66,7 +66,8 @@ thiserror = "2" # library error enums
 
 [features]
 # The WebSocket bridge (`Builder::websocket`). Native: tungstenite, rustls (ring) with the
-# webpki roots, mio. Browser: the web-sys WebSocket. Opt-in: 24 crates new to an iced host.
+# webpki roots, mio. Browser: the web-sys WebSocket. Opt-in: 26 crates (on Linux) that
+# matcha-iced's `lsp` alone doesn't need.
 websocket = [
     "dep:tungstenite",
     "dep:rustls",
