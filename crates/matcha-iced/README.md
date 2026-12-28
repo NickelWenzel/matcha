@@ -185,6 +185,30 @@ scopes, so a builder theme colors syntect too, and a `.tmTheme` colors
 tree-sitter captures. `resolve(name)` returns the style a capture gets, and
 `foreground()` the plain-text color.
 
+### Interface colors, light and dark
+
+Everything but the syntax tokens (background, selection, brackets, popups, the
+find bar) follows your app's `iced::Theme`, light or dark. `.style(..)`
+customizes it: start from `Style::from_theme`, `Style::light()` or
+`Style::dark()` and assign the colors to change.
+
+```rust
+use iced::{color, Theme};
+use matcha_iced::{matcha_light_theme, CodeEditor, Style};
+
+let editor = CodeEditor::new(source)
+    .language(grammar)
+    .theme(matcha_light_theme())
+    .style(|theme: &Theme| {
+        let mut style = Style::from_theme(theme);
+        style.popup.surface = color!(0xFFFBF0);
+        style
+    });
+```
+
+The syntax theme doesn't follow the app's. When the app switches between light
+and dark, call `set_theme` with the matching `TokenTheme`.
+
 ### Tree-sitter on wasm32
 
 The `tree-sitter` feature builds for `wasm32-unknown-unknown`, but a grammar

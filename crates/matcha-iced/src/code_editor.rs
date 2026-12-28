@@ -52,6 +52,7 @@ use matcha_core::{
 
 use crate::editor::{Action, Editor, Wake};
 use crate::keymap::Keymap;
+use crate::style::{self, Style, StyleFn};
 #[cfg(feature = "syntect")]
 use crate::highlight_pool::HighlightPool;
 
@@ -288,6 +289,7 @@ pub struct CodeEditor {
     /// Whether spaces and tabs are drawn as `·` and `→` marks.
     show_whitespace: bool,
     keymap: Keymap,
+    style: Box<StyleFn<'static>>,
     /// Mints the ticket every async request carries. Per editor, so two
     /// requests at one revision still differ.
     tickets: ticket::Counter,
@@ -441,6 +443,7 @@ impl CodeEditor {
             rename: None,
             show_whitespace: false,
             keymap: Keymap::new(),
+            style: Box::new(Style::from_theme),
             tickets: ticket::Counter::new(),
             awaiting: Awaiting::default(),
             items_caret: 0,
@@ -542,6 +545,16 @@ impl CodeEditor {
     #[must_use]
     pub fn keymap(mut self, keymap: Keymap) -> Self {
         self.set_keymap(keymap);
+        self
+    }
+
+    /// Set the interface colors, the find and rename bars' included, computed
+    /// from the app's theme on each draw (default: [`Style::from_theme`], which
+    /// follows it into light or dark). Syntax colors come from
+    /// [`theme`](CodeEditor::theme) instead.
+    #[must_use]
+    pub fn style(mut self, style: impl Fn(&Theme) -> Style + 'static) -> Self {
+        self.set_style(style);
         self
     }
 
@@ -844,6 +857,11 @@ impl CodeEditor {
     /// Replace the [`keymap`](CodeEditor::keymap) at runtime.
     pub fn set_keymap(&mut self, keymap: Keymap) {
         self.keymap = keymap;
+    }
+
+    /// Replace the [`style`](CodeEditor::style) at runtime.
+    pub fn set_style(&mut self, style: impl Fn(&Theme) -> Style + 'static) {
+        self.style = Box::new(style);
     }
 
     /// Turn inlay hints on or off at runtime. On asks for the visible rows'
@@ -1374,11 +1392,12 @@ impl CodeEditor {
             .wake_after(self.inlays.wait)
             .show_whitespace(self.show_whitespace)
             .keymap(&self.keymap)
+            .style(&*self.style)
             .font(self.font)
             .text_size(self.text_size)
             .id(self.id.clone());
         let bar = match &self.rename {
-            Some(rename) => Some(rename_bar(rename)),
+            Some(rename) => Some(rename_bar(rename, &*self.style)),
             None => self.find_open.then(|| self.find_bar()),
         };
         match bar {
@@ -1415,11 +1434,8 @@ impl CodeEditor {
                 None => "No results".to_string(),
             }
         };
-        let label_color = if invalid || label == "No results" {
-            Color::from_rgb8(0xF4, 0x87, 0x71)
-        } else {
-            Color::from_rgb8(0xCC, 0xCC, 0xCC)
-        };
+        let failed = invalid || label == "No results";
+        let style = &*self.style;
         // Fixed so the nav buttons never shuffle as the match-count digits change.
         const COUNT_W: f32 = 78.0;
         const SPACING: f32 = 4.0;
@@ -1442,13 +1458,14 @@ impl CodeEditor {
             .height(Length::Fixed(h))
             .padding(0)
             .on_press(msg)
-            .style(move |_theme, status| {
+            .style(move |theme, status| {
+                let bar = style(theme).bar;
                 let hover = matches!(status, button::Status::Hovered | button::Status::Pressed);
                 button::Style {
-                    background: (on || hover).then(|| Color::from_rgba8(90, 93, 94, 0.314).into()),
-                    text_color: Color::from_rgb8(0xCC, 0xCC, 0xCC),
+                    background: (on || hover).then(|| bar.button.into()),
+                    text_color: bar.text,
                     border: if on {
-                        iced::border::rounded(5.0).width(1.0).color(Color::from_rgb8(0x00, 0x7F, 0xD4))
+                        iced::border::rounded(5.0).width(1.0).color(bar.focus)
                     } else {
                         iced::border::rounded(5.0)
                     },
@@ -1461,7 +1478,7 @@ impl CodeEditor {
         let btn = |glyph: char, msg| sized_btn(glyph, false, msg, BTN_W, BTN_W);
         let in_btn = |glyph: char, on: bool, msg| sized_btn(glyph, on, msg, IN_BTN, IN_BTN);
         let box_of =
-            |field, buttons, focused| box_of(field, buttons, focused, BAR_INPUT_W, BAR_ROW_H, BAR_BOX_GAP, BAR_BOX_MARGIN);
+            |field, buttons, focused| box_of(field, buttons, focused, style, BAR_INPUT_W, BAR_ROW_H, BAR_BOX_GAP, BAR_BOX_MARGIN);
 
         let find_box = box_of(
             text_input("Find", &self.find_query)
@@ -1471,7 +1488,7 @@ impl CodeEditor {
                 .padding(iced::Padding::new(4.0).left(2.0))
                 .size(13)
                 .width(Length::Fill)
-                .style(bar_input_style)
+                .style(move |theme, _status| input_style(&style(theme).bar))
                 .into(),
             vec![
                 in_btn(crate::icon::CASE_SENSITIVE, self.find_case, Event::ToggleCase).into(),
@@ -1484,7 +1501,10 @@ impl CodeEditor {
             find_box,
             text(label)
                 .size(12)
-                .color(label_color)
+                .style(move |theme| {
+                    let bar = style(theme).bar;
+                    text::Style { color: Some(if failed { bar.error } else { bar.text }) }
+                })
                 .width(Length::Fixed(COUNT_W))
                 .align_x(Horizontal::Left),
             btn(crate::icon::ARROW_UP, Event::FindPrev),
@@ -1504,7 +1524,7 @@ impl CodeEditor {
                     .padding(iced::Padding::new(4.0).left(2.0))
                     .size(13)
                     .width(Length::Fill)
-                    .style(bar_input_style)
+                    .style(move |theme, _status| input_style(&style(theme).bar))
                     .into(),
                 vec![in_btn(crate::icon::PRESERVE_CASE, self.replace_preserve_case, Event::TogglePreserveCase)
                     .into()],
@@ -1540,7 +1560,7 @@ impl CodeEditor {
             .align_y(Alignment::Center),
         )
         .padding([6, 8])
-        .style(bar_panel_style)
+        .style(move |theme| panel_style(&style(theme).bar))
         .into()
     }
 
@@ -2305,10 +2325,12 @@ impl CodeEditor {
 /// find and replace boxes come out identical regardless of how many buttons each
 /// holds. The focus ring lives here (a container can't read its field's focus),
 /// driven by the caller-tracked `focused` flag.
+#[allow(clippy::too_many_arguments)] // the box's contents and state plus its four dimensions
 fn box_of<'a>(
     field: Element<'a, Event>,
     buttons: Vec<Element<'a, Event>>,
     focused: bool,
+    style: &'a StyleFn<'static>,
     w: f32,
     h: f32,
     gap: f32,
@@ -2322,14 +2344,13 @@ fn box_of<'a>(
     .width(Length::Fixed(w))
     .height(Length::Fixed(h))
     .padding(iced::Padding::from([0.0, margin]))
-    .style(move |_theme: &Theme| container::Style {
-        background: Some(Color::from_rgb8(0x3C, 0x3C, 0x3C).into()),
-        border: iced::border::rounded(4.0).width(1.0).color(if focused {
-            Color::from_rgb8(0x00, 0x7F, 0xD4) // focus ring
-        } else {
-            Color::TRANSPARENT
-        }),
-        ..container::Style::default()
+    .style(move |theme| {
+        let bar = style(theme).bar;
+        container::Style {
+            background: Some(bar.field.into()),
+            border: iced::border::rounded(4.0).width(1.0).color(if focused { bar.focus } else { Color::TRANSPARENT }),
+            ..container::Style::default()
+        }
     })
     .into()
 }
@@ -2338,23 +2359,23 @@ fn box_of<'a>(
 /// ring live on the `box_of` container around it, beside the in-box buttons as
 /// a row sibling. A `Stack` overlay would early-return on capture and leave a
 /// field stale-focused.
-fn bar_input_style(_theme: &Theme, _status: text_input::Status) -> text_input::Style {
+fn input_style(bar: &style::Bar) -> text_input::Style {
     text_input::Style {
         background: Color::TRANSPARENT.into(),
         border: iced::border::rounded(0.0),
-        placeholder: Color::from_rgb8(0xA6, 0xA6, 0xA6),
-        value: Color::from_rgb8(0xCC, 0xCC, 0xCC),
-        selection: Color::from_rgb8(0x26, 0x4F, 0x78),
+        placeholder: bar.placeholder,
+        value: bar.text,
+        selection: bar.selection,
     }
 }
 
-/// The floating bars' panel: dark fill, hairline border, soft drop shadow.
-fn bar_panel_style(_theme: &Theme) -> container::Style {
+/// The floating bars' panel.
+fn panel_style(bar: &style::Bar) -> container::Style {
     container::Style {
-        background: Some(Color::from_rgb8(0x25, 0x25, 0x26).into()),
-        border: iced::border::rounded(8.0).color(Color::from_rgb8(0x45, 0x45, 0x45)).width(1.0),
+        background: Some(bar.surface.into()),
+        border: iced::border::rounded(8.0).color(bar.border).width(1.0),
         shadow: Shadow {
-            color: Color::from_rgba8(0, 0, 0, 0.36),
+            color: bar.shadow,
             offset: Vector::new(0.0, 2.0),
             blur_radius: 8.0,
         },
@@ -2364,7 +2385,7 @@ fn bar_panel_style(_theme: &Theme) -> container::Style {
 
 /// The rename field: one input seeded with the symbol under the caret, in the
 /// find bar's panel. Enter submits; Escape (the shared bar chord) closes it.
-fn rename_bar(rename: &Rename) -> Element<'_, Event> {
+fn rename_bar<'a>(rename: &'a Rename, style: &'a StyleFn<'static>) -> Element<'a, Event> {
     let field = text_input("Rename symbol", &rename.text)
         .id(RENAME_INPUT)
         .on_input(Event::RenameText)
@@ -2372,18 +2393,19 @@ fn rename_bar(rename: &Rename) -> Element<'_, Event> {
         .padding(iced::Padding::new(4.0).left(2.0))
         .size(13)
         .width(Length::Fill)
-        .style(bar_input_style);
+        .style(move |theme, _status| input_style(&style(theme).bar));
     container(box_of(
         field.into(),
         Vec::new(),
         rename.focused,
+        style,
         BAR_INPUT_W,
         BAR_ROW_H,
         BAR_BOX_GAP,
         BAR_BOX_MARGIN,
     ))
     .padding([6, 8])
-    .style(bar_panel_style)
+    .style(move |theme| panel_style(&style(theme).bar))
     .into()
 }
 
@@ -2422,6 +2444,71 @@ fn find_chord(
             Some(Event::CycleFocus { back: modifiers.shift() })
         }
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod style_tests {
+    use iced::advanced::{mouse, renderer, shell};
+    use iced::Size;
+    use iced_runtime::user_interface::{Cache, UserInterface};
+    use iced_tiny_skia::graphics::Viewport;
+
+    use super::*;
+
+    /// How many pixels of `ed`, drawn under `theme`, are exactly `color`.
+    fn pixels(ed: &CodeEditor, theme: &Theme, color: Color) -> usize {
+        let (w, h) = (700, 300);
+        let mut renderer = iced_renderer::fallback::Renderer::Secondary(iced_tiny_skia::Renderer::new(renderer::Settings::default()));
+        let mut ui: UserInterface<'_, Event, Theme, iced::Renderer> =
+            UserInterface::build(ed.view(), Size::new(w as f32, h as f32), Cache::new(), &mut renderer);
+        let redraw = iced::Event::Window(iced::window::Event::RedrawRequested(Instant::now()));
+        let cursor = mouse::Cursor::Unavailable;
+        let headless = iced::window::Headless;
+        ui.update(&headless, &shell::Waker::noop(), &[redraw], cursor, &mut renderer, &mut shell::Bus::new());
+        ui.draw(&mut renderer, theme, &renderer::Style::default(), cursor);
+        let iced_renderer::fallback::Renderer::Secondary(skia) = &mut renderer else { unreachable!() };
+        let viewport =
+            Viewport::with_physical_size(Size::new(w, h), renderer::Scale { window: 1.0, application: 1.0 });
+        let rgba = iced_tiny_skia::window::compositor::screenshot(skia, &viewport, Color::BLACK);
+        rgba.chunks(4).filter(|px| *px == color.into_rgba8()).count()
+    }
+
+    const POPUP: Color = Color::from_rgb8(0xFF, 0x00, 0xFF);
+    const BAR: Color = Color::from_rgb8(0x00, 0xFF, 0x00);
+    const BACKGROUND: Color = Color::from_rgb8(0x12, 0x34, 0x56);
+
+    fn garish(theme: &Theme) -> Style {
+        let mut style = Style::from_theme(theme);
+        style.background = BACKGROUND;
+        style.popup.surface = POPUP;
+        style.bar.surface = BAR;
+        style
+    }
+
+    #[test]
+    fn a_custom_style_reaches_the_editor_its_popups_and_its_bars() {
+        let mut ed = CodeEditor::new("f(1)\n").style(garish);
+        assert!(pixels(&ed, &Theme::Dark, BACKGROUND) > 1000);
+        assert_eq!(pixels(&ed, &Theme::Dark, POPUP), 0, "no popup is open");
+        assert_eq!(pixels(&ed, &Theme::Dark, BAR), 0, "no bar is open");
+
+        ed.signature = Some(SignatureInfo { label: "f(x, y)".into(), params: vec![2..3, 5..6], active: 0, doc: None });
+        assert!(pixels(&ed, &Theme::Dark, POPUP) > 100);
+
+        ed.find_open = true;
+        assert!(pixels(&ed, &Theme::Dark, BAR) > 100);
+    }
+
+    #[test]
+    fn the_default_style_follows_the_theme_until_replaced() {
+        let mut ed = CodeEditor::new("x\n");
+        ed.find_open = true;
+        assert!(pixels(&ed, &Theme::Dark, Style::dark().bar.surface) > 100);
+        assert!(pixels(&ed, &Theme::Light, Style::light().bar.surface) > 100);
+
+        ed.set_style(garish);
+        assert!(pixels(&ed, &Theme::Light, BAR) > 100);
     }
 }
 
