@@ -2955,19 +2955,22 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
 /// proportional to anything but the viewport**." Zero-cost in release.
 #[cfg(any(test, debug_assertions))]
 pub(crate) mod draw_budget {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static ROWS: AtomicU64 = AtomicU64::new(0);
+    use std::cell::Cell;
+    // Per thread, so tests that draw in parallel don't count each other's rows.
+    thread_local! {
+        static ROWS: Cell<u64> = const { Cell::new(0) };
+    }
     /// Zero the counter at the top of a frame.
     pub(crate) fn reset() {
-        ROWS.store(0, Ordering::Relaxed);
+        ROWS.set(0);
     }
     /// Record `n` rows visited by a windowed draw pass this frame.
     pub(crate) fn bump_rows(n: u64) {
-        ROWS.fetch_add(n, Ordering::Relaxed);
+        ROWS.set(ROWS.get() + n);
     }
     /// The rows visited so far this frame.
     pub(crate) fn rows() -> u64 {
-        ROWS.load(Ordering::Relaxed)
+        ROWS.get()
     }
 }
 #[cfg(not(any(test, debug_assertions)))]
