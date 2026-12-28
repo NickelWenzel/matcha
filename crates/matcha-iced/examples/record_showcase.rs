@@ -15,6 +15,8 @@
 //! ```text
 //! cargo run -p matcha-iced --features lsp,tree-sitter --example record_showcase --release -- docs/showcase.gif
 //! ```
+//!
+//! `--light` after the path records it in the light theme.
 
 #[path = "scratch.rs"]
 #[allow(dead_code)]
@@ -33,7 +35,7 @@ use iced_runtime::user_interface::{Cache, UserInterface};
 use iced_runtime::{task, Action};
 use iced_tiny_skia::graphics::Viewport;
 
-use scratch::{matcha_dark, App, Message};
+use scratch::{App, Message};
 use matcha_iced::{Action as EditorAction, Event as CeEvent};
 
 const W: u32 = 900;
@@ -258,13 +260,16 @@ fn main() {
     let viewport = Viewport::with_physical_size(Size::new(W, H), renderer::Scale { window: 1.0, application: 1.0 });
     let logical = Size::new(W as f32, H as f32);
     let cursor = mouse::Cursor::Available(Point::new(W as f32 / 2.0, H as f32 / 2.0));
-    let theme: Theme = matcha_dark();
 
     // One fixed instant stamps every message and frame: no runtime drives this
     // loop, and a frozen clock keeps time-based state (caret blink) identical on
     // every run.
     let now = Instant::now();
     let (mut app, mut lsp_events) = App::demo(&scratch::long_sample(), now);
+    if std::env::args().any(|arg| arg == "--light") {
+        let _ = app.update(Message::ToggleTheme, now);
+    }
+    let theme: Theme = app.theme();
     let mut cache = Cache::new();
     let mut inbox: Vec<Message> = Vec::new();
     let mut ops: Vec<Box<dyn Operation>> = Vec::new();
