@@ -308,7 +308,8 @@ status and latest log line under the editor, restarts it if it crashes, and
 shuts it down when the window closes. Ctrl+S (Cmd+S on macOS) saves, and
 rust-analyzer's `cargo check` diagnostics refresh then; the button by the status
 line turns check-on-save off and on. Ctrl+I toggles the inlay hints, and
-Ctrl+Shift+W the whitespace marks: `·` for a space, `→` for a tab. `lsp` shows
+Ctrl+Shift+W the whitespace marks: `·` for a space, `→` for a tab. Ctrl+Shift+T
+switches between the dark and the light theme. `lsp` shows
 the traffic panel next to the editor. Press F12 on `greet`, F2 to rename it
 across both files, or Shift+Alt+F to format. Its main.rs shows inlay hints:
 Ctrl+click `name:` to jump to the parameter, double-click `: String` to insert
