@@ -1,4 +1,4 @@
-//! `matcha-iced` — the iced 0.14 integration for the matcha code editor.
+//! `matcha-iced` — the iced 0.15 integration for the matcha code editor.
 //!
 //! Turns [`matcha_core`] into an on-screen widget: a direct
 //! `iced::advanced::Widget` (deliberately *not* a `canvas::Program`, because
