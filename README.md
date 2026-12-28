@@ -180,7 +180,8 @@ matcha-core = { git = "https://github.com/NickelWenzel/matcha", default-features
 tree-sitter-rust = "0.24"
 ```
 
-The default theme is the bundled Matcha Dark. `.theme(..)` takes your own
+The default theme is the bundled Matcha Dark. `matcha_light_theme()` is its
+counterpart for light backgrounds. `.theme(..)` takes one of those or your own
 `TokenTheme`, parsed from a `.tmTheme` (`TokenTheme::from_tm_theme`, which
 needs `syntect`) or built in code:
 
@@ -202,6 +203,30 @@ Capture names are tree-sitter's, and a dotted name falls back to its prefix:
 scopes, so a builder theme colors syntect too, and a `.tmTheme` colors
 tree-sitter captures. `resolve(name)` returns the style a capture gets, and
 `foreground()` the plain-text color.
+
+### Interface colors, light and dark
+
+Everything but the syntax tokens (background, selection, brackets, popups, the
+find bar) follows your app's `iced::Theme`, light or dark. `.style(..)`
+customizes it. Start from `Style::from_theme`, `Style::light()` or
+`Style::dark()` and assign the colors to change.
+
+```rust
+use iced::{color, Theme};
+use matcha_iced::{matcha_light_theme, CodeEditor, Style};
+
+let editor = CodeEditor::new(source)
+    .language(grammar)
+    .theme(matcha_light_theme())
+    .style(|theme: &Theme| {
+        let mut style = Style::from_theme(theme);
+        style.popup.surface = color!(0xFFFBF0);
+        style
+    });
+```
+
+The syntax theme doesn't follow the app's. When the app switches between light
+and dark, call `set_theme` with the matching `TokenTheme`.
 
 ### Tree-sitter on wasm32
 
@@ -305,7 +330,8 @@ when the window closes.
 
 Ctrl+S (Cmd+S on macOS) saves, which also refreshes rust-analyzer's `cargo check`
 diagnostics. The button by the status line turns check-on-save off and on. Ctrl+I
-toggles the inlay hints and Ctrl+Shift+W the whitespace marks.
+toggles the inlay hints, Ctrl+Shift+W the whitespace marks, and Ctrl+Shift+T
+switches between the dark and the light theme.
 
 `lsp` shows the traffic panel next to the editor. Press F12 on `greet` to jump to
 its definition, F2 to rename it across both files, or Shift+Alt+F to format. Its
