@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>name</key>
+  <string>Matcha Light</string>
+  <key>author</key>
+  <string>matcha</string>
+  <key>comment</key>
+  <string>An original light theme, the counterpart of Matcha Dark. Maps the standard TextMate scopes the grammar emits. MIT-licensed with the crate; no third-party theme is bundled.</string>
+  <key>settings</key>
+  <array>
+    <dict>
+      <key>settings</key>
+      <dict>
+        <key>background</key><string>#FFFFFF</string>
+        <key>foreground</key><string>#24272E</string>
+        <key>caret</key><string>#24272E</string>
+        <key>selection</key><string>#D5DAE5</string>
+        <key>lineHighlight</key><string>#F4F5F7</string>
+        <key>invisibles</key><string>#C4C8D0</string>
+      </dict>
+    </dict>
+    <dict>
+      <key>name</key><string>Comment</string>
+      <key>scope</key><string>comment</string>
+      <key>settings</key><dict><key>foreground</key><string>#6B707B</string><key>fontStyle</key><string>italic</string></dict>
+    </dict>
+    <dict>
+      <key>name</key><string>Keyword</string>
+      <key>scope</key><string>keyword, keyword.control, keyword.operator, storage.modifier</string>
+      <key>settings</key><dict><key>foreground</key><string>#B8174F</string></dict>
+    </dict>
+    <dict>
+      <key>name</key><string>Type</string>
+      <key>scope</key><string>storage.type, support.type, entity.name.type</string>
+      <key>settings</key><dict><key>foreground</key><string>#006A80</string></dict>
+    </dict>
+    <dict>
+      <key>name</key><string>Function</string>
+      <key>scope</key><string>entity.name.function, support.function</string>
+      <key>settings</key><dict><key>foreground</key><string>#855800</string></dict>
+    </dict>
+    <dict>
+      <key>name</key><string>String</string>
+      <key>scope</key><string>string, string.quoted</string>
+      <key>settings</key><dict><key>foreground</key><string>#3A6B00</string></dict>
+    </dict>
+    <dict>
+      <key>name</key><string>Number and constant</string>
+      <key>scope</key><string>constant.numeric, constant.language, constant.character</string>
+      <key>settings</key><dict><key>foreground</key><string>#6F42C1</string></dict>
+    </dict>
+    <dict>
+      <key>name</key><string>Attribute</string>
+      <key>scope</key><string>meta.attribute</string>
+      <key>settings</key><dict><key>foreground</key><string>#9A4600</string></dict>
+    </dict>
+    <dict>
+      <key>name</key><string>Punctuation</string>
+      <key>scope</key><string>punctuation</string>
+      <key>settings</key><dict><key>foreground</key><string>#5A606B</string></dict>
+    </dict>
+  </array>
+</dict>
+</plist>
