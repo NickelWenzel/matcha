@@ -34,7 +34,7 @@ use std::cell::Ref;
 use std::ops::Range;
 
 use matcha_core::{
-    display_map, BufferRow, ColumnDir, CompletionKind, DocId, Document, FoldMap, Granularity,
+    display_map, BufferRow, ColumnDir, DocId, Document, FoldMap, Granularity,
     HighlightSpan, HoverInfo, Motion, Point as BufPoint, PopupList, RevealMode, RowLayout, Severity,
     SignatureInfo, WhitespaceKind, WhitespaceMark, HOVER_IDLE_DELAY_MS,
 };
@@ -44,6 +44,7 @@ use matcha_core::row_layout::{self, Edge, Rows};
 use crate::geo::{Geo, ScrollAnchor, CHIP_PILL_RADIUS, TEXT_PAD};
 use crate::keymap::Keymap;
 use crate::popup;
+use crate::style::{self, alpha, Style, StyleFn};
 
 use crate::metrics::Metrics;
 
@@ -80,12 +81,6 @@ const ARM_STROKE: f32 = 1.0;
 /// Corner radius (px) of the collapse box — the straight dashed edges are inset by
 /// this and the corners are rounded with a short arc.
 const ARM_RADIUS: f32 = 4.0;
-/// Plain-hover expand affordance: the wash over a collapsed fold's `…`
-/// pill while the pointer rests on the chip — quiet hover feedback that a
-/// click expands it. A neutral foreground tint (theme-derived) so it reads as
-/// button-hover, not selection. Perception-calibrated; provisional until judged
-/// on the running app.
-const CHIP_HOVER_A: f32 = 0.10;
 /// Feature gate for the Ctrl+hover *collapse* affordance — the dashed discovery
 /// boxes, the Ctrl+Click-to-collapse gesture, its finger cursor, and the redraws
 /// that flash the boxes as Ctrl/the pointer move. Disabled — folding stays on the
@@ -110,10 +105,6 @@ const CARET_WIDTH: f32 = 2.0;
 /// Caret blink half-period, in milliseconds: the caret shows for
 /// one interval and hides for the next while the editor is focused.
 const BLINK_MS: u128 = 500;
-/// Current-line highlight alpha over the foreground: a faint full-row tint under
-/// a single bare cursor. Perception-calibrated; provisional until judged on the
-/// running app.
-const LINE_HIGHLIGHT_A: f32 = 0.05;
 /// Scrollbar overlay width (px), on the right edge, shown only on overflow.
 /// Exposed so app chrome (e.g. a floating find bar) can inset itself clear of
 /// the scrollbar lane.
@@ -122,64 +113,16 @@ pub const SCROLLBAR_WIDTH: f32 = 12.0;
 const SCROLLBAR_MIN_THUMB: f32 = 24.0;
 /// Height (px) of a scrollbar overview marker tick (diagnostics / find matches).
 const SCROLLBAR_MARK_H: f32 = 2.0;
-/// Scrollbar slider fill — a neutral gray, theme-agnostic like the other chrome.
-const SCROLLBAR_THUMB: Color = Color::from_rgba8(0x79, 0x79, 0x79, 0.4);
-/// Slider while dragging — brighter than the idle fill.
-/// (A distinct hover state needs cursor-over-thumb tracking and is not yet drawn.)
-const SCROLLBAR_THUMB_ACTIVE: Color = Color::from_rgba8(0xbf, 0xbf, 0xbf, 0.4);
 /// Extra rows below the fold to keep tokenized, so a small scroll doesn't
 /// reveal an uncolored line before the next viewport report catches up.
 const VIEWPORT_TOKENIZE_MARGIN: u32 = 8;
-/// Bracket-pair colorization depth colors, cycled by `depth mod N`. The
-/// mainstream-editor default palette — gold / orchid / blue; deeper levels wrap
-/// back to gold, so the cycle is exactly 3. A theme palette may override it.
-const BRACKET_DEPTH: [Color; 3] = [
-    Color::from_rgb8(0xFF, 0xD7, 0x00), // gold
-    Color::from_rgb8(0xDA, 0x70, 0xD6), // orchid
-    Color::from_rgb8(0x17, 0x9F, 0xFF), // blue
-];
-/// An unmatched bracket's color — a strong red so a dangling delimiter stands out.
-const UNMATCHED_BRACKET: Color = Color::from_rgba8(0xFF, 0x12, 0x12, 0.8);
 /// Indentation-guide line width (px).
 const GUIDE_WIDTH: f32 = 1.0;
-/// Indent-guide alpha over the foreground: idle (dim) and the active guide (the
-/// guide at the caret's own indent level, drawn brighter). Perception-calibrated;
-/// provisional until judged on the running app.
-const GUIDE_IDLE_A: f32 = 0.14;
-/// Alpha for the active indent guide.
-const GUIDE_ACTIVE_A: f32 = 0.42;
-/// Whitespace-mark (`·` for a space, `→` for a tab) alpha over the foreground.
-/// Above [`GUIDE_IDLE_A`]: a dot's or arrow's few pixels fade out at the alpha
-/// that still shows a full-height guide line.
-const WHITESPACE_A: f32 = 0.22;
-/// Shared floating-popup surface — a neutral dark panel color used by the hover,
-/// signature-help box, and completion popup so the three read as one widget
-/// family (rendered via [`fill_panel`]).
-const POPUP_SURFACE: Color = Color::from_rgb8(0x25, 0x25, 0x26);
-/// The popups' hairline edge — `#CCCCCC` at 20%, a neutral widget border.
-const POPUP_BORDER: Color = Color::from_rgba8(0xCC, 0xCC, 0xCC, 0.2);
-/// Neutral selection fill for the completion popup's focused row — a coloured
-/// accent would clash with the kind-coloured labels.
-const POPUP_SELECT: Color = Color::from_rgb8(0x37, 0x37, 0x3d);
-/// Inline-code pill background in hover markdown — a subtle darker wash behind
-/// `` `code` `` spans.
-const CODE_PILL_BG: Color = Color::from_rgba8(0x0a, 0x0a, 0x0a, 0.4);
 /// Max visible wrapped lines in the hover before it scrolls (rather than
 /// truncate).
 const HOVER_MAX_VISIBLE: usize = 12;
 /// Width (px) of the hover's auto scrollbar — thinner than the editor's.
 const HOVER_SB_W: f32 = 6.0;
-/// Find-match highlight wash: an amber fill behind every match, brighter
-/// for the active one — a warm yellow at two alphas (a theme may override).
-const FIND_MATCH: Color = Color::from_rgba8(0xfc, 0xe5, 0x66, 0.22);
-/// The active find match's brighter wash.
-const FIND_MATCH_ACTIVE: Color = Color::from_rgba8(0xfc, 0xe5, 0x66, 0.48);
-/// Find-in-selection scope wash: the faintest member of the find family, behind
-/// the scoped range. A find restricted to a selection is otherwise invisible —
-/// the count just silently drops — so the restriction has to be on screen. Kept
-/// far below [`FIND_MATCH`] because it is a backdrop the matches sit on, not a
-/// hit of its own.
-const FIND_SCOPE: Color = Color::from_rgba8(0xfc, 0xe5, 0x66, 0.07);
 /// Rows of context the indent-guide walks may consult beyond the visible
 /// window: blank-line level interpolation and the active guide's extent only
 /// need NEARBY context for visual continuity, and clamping the walk to this
@@ -199,15 +142,7 @@ const FOLD_QUERY_SLACK: u32 = 2048;
 /// stays proportional to the viewport, not the document.
 const FOLD_BOX_SCAN_ROWS: u32 = 512;
 
-/// Word-under-caret occurrence wash (perception-calibrated, provisional until
-/// judged on the running app): the find wash's neutral, dimmer cousin — a
-/// text-color tint visible enough to trace a symbol, quiet enough to read past.
-/// Suppressed while find is live (its amber wash owns the screen then).
-const OCCURRENCE_MATCH: Color = Color::from_rgba8(0xf7, 0xf1, 0xff, 0.09);
 
-/// Alpha of an inlay hint's label over the text colour: readable on its pill
-/// and on a selection wash, and never mistaken for buffer text.
-const INLAY_TEXT_A: f32 = 0.6;
 /// Diagnostic squiggle geometry (field-calibrated): the wave's half-period
 /// (zero-to-zero), amplitude, and stroke, in px.
 const SQUIGGLE_HALF_PERIOD: f32 = 2.0;
@@ -777,6 +712,7 @@ pub struct Editor<'a, Message> {
     /// Whether spaces and tabs are drawn as faded `·` and `→` marks.
     show_whitespace: bool,
     keymap: Option<&'a Keymap>,
+    style: Box<StyleFn<'a>>,
     font: Font,
     size: f32,
     line_height: f32,
@@ -799,6 +735,7 @@ impl<'a, Message> Editor<'a, Message> {
             wake: None,
             show_whitespace: false,
             keymap: None,
+            style: Box::new(Style::from_theme),
             font: crate::DEFAULT_FONT,
             size: DEFAULT_SIZE,
             line_height: default_line_height(DEFAULT_SIZE),
@@ -826,6 +763,14 @@ impl<'a, Message> Editor<'a, Message> {
     #[must_use]
     pub fn keymap(mut self, keymap: &'a Keymap) -> Self {
         self.keymap = Some(keymap);
+        self
+    }
+
+    /// Set the interface colors, computed from the theme on each draw (default:
+    /// [`Style::from_theme`]).
+    #[must_use]
+    pub fn style(mut self, style: impl Fn(&iced::Theme) -> Style + 'a) -> Self {
+        self.style = Box::new(style);
         self
     }
 
@@ -1529,7 +1474,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
         let state = tree.state.downcast_ref::<State>();
         let (advance, line_h) = (state.metrics.advance, state.metrics.line_height);
         let bounds = layout.bounds();
-        let palette = theme.palette();
+        let style = (self.style)(theme);
         let geo = self.geo(state, bounds);
         let buffer = self.doc.buffer();
         // Whether the pointer is over the gutter — the expanded (chevron-down)
@@ -1554,14 +1499,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
 
         // Background (fixed, does not scroll). The gutter shares the editor
         // background — no separate strip — so the line-number margin is seamless.
-        fill(renderer, bounds, palette.background.base.color);
-
-        let text_color = palette.background.base.text;
-        let dim = palette.background.strong.color;
-        // A neutral gray selection (theme-derived), not the accent — as
-        // mainstream editors render selection, and it stays legible under
-        // syntax colors.
-        let selection_color = palette.background.strong.color;
+        fill(renderer, bounds, style.background);
 
         // Folds: rows hidden inside a fold are not produced. `first`/`last`
         // are DISPLAY rows (the visible window); the render iterates display rows
@@ -1599,12 +1537,11 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
         if selections.len() == 1 && selections.newest().is_empty() {
             let row = buffer.offset_to_point(selections.newest().head()).row;
             if let Some(y) = visible_y(row) {
-                let color = Color { a: LINE_HIGHLIGHT_A, ..text_color };
                 // Start where a selection does — the text origin (gutter + pad),
                 // not the raw gutter edge; deliberately UNscrolled (the tint spans
                 // the whole text area regardless of horizontal scroll).
                 let x = geo.text_left();
-                fill(renderer, Rectangle { x, y, width: (content_right - x).max(0.0), height: line_h }, color);
+                fill(renderer, Rectangle { x, y, width: (content_right - x).max(0.0), height: line_h }, style.line_highlight);
             }
         }
 
@@ -1615,7 +1552,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
         for vr in fold_map.visible_rows(window.clone()) {
             let row = vr.buffer_row.0;
             let y = geo.row_y(vr.display_row);
-            let color = if row == active_row { text_color } else { dim };
+            let color = if row == active_row { style.text } else { style.muted };
             // Real buffer line numbers at display Y ⇒ continuous with a gap across
             // each fold, matching mainstream editors' gutter.
             self.draw_line(renderer, (row + 1).to_string(), Point::new(bounds.x + self.gutter_number_right(advance), y), color, Alignment::Right, bounds);
@@ -1644,7 +1581,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
                 continue;
             }
             let glyph = if folded { crate::icon::CHEVRON_RIGHT } else { crate::icon::CHEVRON_DOWN };
-            let color = if hover_chevron_row == Some(header.0) { text_color } else { dim };
+            let color = if hover_chevron_row == Some(header.0) { style.text } else { style.muted };
             let origin = Point::new(bounds.x + self.gutter_chevron_x(advance), y);
             self.draw_icon(renderer, glyph, origin, advance, color, bounds);
         }
@@ -1676,7 +1613,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
         let sels = self.doc.selections().all();
         for sel in &sels[visible_selection_span(sels, vis_start, vis_end)] {
             if !sel.is_empty() {
-                self.draw_selection(renderer, &rows, &geo, sel.start(), sel.end(), selection_color);
+                self.draw_selection(renderer, &rows, &geo, sel.start(), sel.end(), style.selection);
             }
         }
         // Word-under-caret occurrence wash — highlight every occurrence of the
@@ -1685,7 +1622,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
         if self.doc.find_query().is_none() {
             // The visible window bounds the scan, so it stays O(viewport).
             for span in self.doc.caret_word_occurrences(vis_start..vis_end) {
-                self.draw_selection(renderer, &rows, &geo, span.start, span.end, OCCURRENCE_MATCH);
+                self.draw_selection(renderer, &rows, &geo, span.start, span.end, style.occurrence);
             }
         }
         // Find-in-selection: shade the scope UNDER the match washes, so an
@@ -1695,11 +1632,11 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
         if let Some(scope) = self.doc.find_scope() {
             let (s, e) = (scope.start.max(vis_start), scope.end.min(vis_end));
             if s < e {
-                self.draw_selection(renderer, &rows, &geo, s, e, FIND_SCOPE);
+                self.draw_selection(renderer, &rows, &geo, s, e, style.find.scope);
             }
         }
         for (span, is_active) in self.doc.find_matches_in(vis_start..vis_end) {
-            let color = if is_active { FIND_MATCH_ACTIVE } else { FIND_MATCH };
+            let color = if is_active { style.find.active } else { style.find.result };
             self.draw_selection(renderer, &rows, &geo, span.start, span.end, color);
         }
 
@@ -1754,15 +1691,14 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
                 let cell = (lvl - 1) * indent_size;
                 let gx = geo.cell_x(cell as f32);
                 let is_active = active.is_some_and(|(ind, s, e)| lvl == ind && row >= s && row <= e);
-                let alpha = if is_active { GUIDE_ACTIVE_A } else { GUIDE_IDLE_A };
-                fill(renderer, Rectangle { x: gx, y, width: GUIDE_WIDTH, height: line_h }, Color { a: alpha, ..text_color });
+                let color = if is_active { style.guide_active } else { style.guide };
+                fill(renderer, Rectangle { x: gx, y, width: GUIDE_WIDTH, height: line_h }, color);
             }
         }
 
         // Text (line numbers are drawn fixed, above the layer). Iterates DISPLAY
         // rows: a fold's hidden interior is simply not produced, and a folded
         // header gets a trailing `…` placeholder chip.
-        let mark_color = Color { a: WHITESPACE_A, ..text_color };
         for vr in fold_map.visible_rows(window.clone()) {
             let row = vr.buffer_row.0;
             let y = geo.row_y(vr.display_row);
@@ -1775,18 +1711,18 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
             if self.show_whitespace {
                 for (cell, marks) in whitespace_runs(row_layout.whitespace()) {
                     let at = Point::new(geo.cell_x(cell as f32), y);
-                    self.draw_line(renderer, marks, at, mark_color, Alignment::Left, code_clip);
+                    self.draw_line(renderer, marks, at, style.whitespace, Alignment::Left, code_clip);
                 }
             }
             if !row_layout.is_plain() {
-                self.draw_row_inline(renderer, &line, spans, origin, &geo, &row_layout, dim, text_color, code_clip);
+                self.draw_row_inline(renderer, &line, spans, origin, &geo, &row_layout, &style, code_clip);
             } else {
                 match spans {
                     Some(spans) if !spans.is_empty() => {
-                        self.draw_spans(renderer, &line, spans, origin, advance, text_color, code_clip);
+                        self.draw_spans(renderer, &line, spans, origin, advance, style.text, code_clip);
                     }
                     _ if !line.is_empty() => {
-                        self.draw_line(renderer, expand_tabs(&line, 0), origin, text_color, Alignment::Left, code_clip);
+                        self.draw_line(renderer, expand_tabs(&line, 0), origin, style.text, Alignment::Left, code_clip);
                     }
                     _ => {}
                 }
@@ -1807,10 +1743,10 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
                 // header's line end into the folded interior below.
                 let hdr_end = buffer.point_to_offset(BufPoint { row, col: buffer.line_len(row) });
                 let dots = if self.range_selected(hdr_end, hdr_end + 1) {
-                    text_color
+                    style.text
                 } else {
-                    fill_rounded(renderer, geo.chip_pill(mid, y), POPUP_SELECT, CHIP_PILL_RADIUS);
-                    dim
+                    fill_rounded(renderer, geo.chip_pill(mid, y), style.chip.background, CHIP_PILL_RADIUS);
+                    style.muted
                 };
                 self.draw_line(renderer, "…".to_string(), Point::new(mid, y), dots, Alignment::Center, code_clip);
                 // The closing tail in its REAL colors — each bracket in its
@@ -1819,20 +1755,15 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
                 let last_start = buffer.point_to_offset(BufPoint { row: hl.last_row().0, col: 0 });
                 for g in hl.tail_glyphs() {
                     let off = last_start + g.col;
-                    let color = self.doc.brackets().at(off).map_or(
-                        text_color,
-                        |b| {
-                            if b.partner.is_none() {
-                                UNMATCHED_BRACKET
-                            } else {
-                                BRACKET_DEPTH[b.depth as usize % BRACKET_DEPTH.len()]
-                            }
-                        },
-                    );
+                    let color = self
+                        .doc
+                        .brackets()
+                        .at(off)
+                        .map_or(style.text, |b| style.bracket(b.depth as usize, b.partner.is_some()));
                     let x = geo.cell_x(g.cell as f32);
                     let (glyph, color) = match g.ch {
-                        ' ' if self.show_whitespace => ('·', mark_color),
-                        '\t' if self.show_whitespace => ('→', mark_color),
+                        ' ' if self.show_whitespace => ('·', style.whitespace),
+                        '\t' if self.show_whitespace => ('→', style.whitespace),
                         ch => (ch, color),
                     };
                     self.draw_line(renderer, glyph.to_string(), Point::new(x, y), color, Alignment::Left, code_clip);
@@ -1864,20 +1795,14 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
                     continue;
                 }
                 let x = geo.cell_x(row_layout.display_cell(col, Edge::Start) as f32);
-                let color = if br.partner.is_none() {
-                    UNMATCHED_BRACKET
-                } else {
-                    BRACKET_DEPTH[br.depth as usize % BRACKET_DEPTH.len()]
-                };
+                let color = style.bracket(br.depth as usize, br.partner.is_some());
                 self.draw_line(renderer, ch.to_string(), Point::new(x, y), color, Alignment::Left, code_clip);
             }
         }
 
         // Matching-bracket highlight: when the primary caret is
         // adjacent to a matched bracket, box that bracket and its partner. The
-        // outline is a translucent foreground tint — theme-derived, so it stays
-        // legible over any depth color.
-        let match_box = Color { a: 0.45, ..text_color };
+        // outline is translucent, so the bracket's depth color shows through.
         if let Some((a, b)) = self.doc.brackets().active_pair(self.doc.selections().newest().head()) {
             for off in [a, b] {
                 // Through the one projection, so a matched bracket on a collapsed
@@ -1887,7 +1812,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
                 if !window.contains(&fold_map.display_row_at(geo.rows_from_top(rect.y + 1.0)).index()) {
                     continue;
                 }
-                fill_border(renderer, rect, match_box, 1.0);
+                fill_border(renderer, rect, style.bracket_match, 1.0);
             }
         }
 
@@ -1909,7 +1834,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
             .diagnostics_in(vis_start..vis_end)
             .map(|(span, sev, _msg)| {
                 let (sp, ep) = (buffer.offset_to_point(span.start), buffer.offset_to_point(span.end));
-                (span.start, span.end, sp.row, ep.row, sev, severity_color(sev))
+                (span.start, span.end, sp.row, ep.row, sev, style.diagnostics.severity(sev))
             })
             .collect();
         diags.sort_by_key(|&(.., sev, _)| sev);
@@ -1993,7 +1918,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
         if !state.modifiers.command() {
             if let Some(opener) = state.hover_chip {
                 if let Some(pill) = self.chip_pill_rect(&rows, &geo, opener) {
-                    fill_rounded(renderer, pill, Color { a: CHIP_HOVER_A, ..text_color }, CHIP_PILL_RADIUS);
+                    fill_rounded(renderer, pill, style.chip.hover, CHIP_PILL_RADIUS);
                 }
             }
         }
@@ -2004,12 +1929,12 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
             let top = geo.row_y(fold_map.to_display_row(BufferRow(link.row)));
             let x = geo.cell_x(link.cells.start as f32);
             let width = (link.cells.end - link.cells.start) as f32 * advance;
-            fill(renderer, Rectangle { x, y: top + line_h - 2.0, width, height: 1.0 }, Color { a: INLAY_TEXT_A, ..text_color });
+            fill(renderer, Rectangle { x, y: top + line_h - 2.0, width, height: 1.0 }, style.chip.inlay);
         }
 
         // Carets (over the text), clipped to the viewport — only in the solid
         // half of the blink cycle, and only when focused. Centered on the
-        // insertion point (x − width/2), text-colored. A caret on a collapsed
+        // insertion point (x − width/2). A caret on a collapsed
         // fold's closing row rides the header line via `offset_xy`.
         if state.caret_on() {
             // Only carets whose selection intersects the visible byte range — the
@@ -2019,7 +1944,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
             for sel in &sels[visible_selection_span(sels, vis_start, vis_end)] {
                 if let Some((x, y)) = offset_xy(sel.head(), caret_edge(sel)) {
                     let r = Rectangle { x: x - CARET_WIDTH / 2.0, y: y + 1.0, width: CARET_WIDTH, height: line_h - 2.0 };
-                    fill(renderer, r, text_color);
+                    fill(renderer, r, style.caret);
                 }
             }
         }
@@ -2107,7 +2032,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
                 // Find lane (center): the first match in each pixel, at its exact y.
                 for start in find_marks.iter().flatten() {
                     let y = mark_y(buffer.offset_to_point(*start).row);
-                    fill(renderer, Rectangle { x: sb.x + lane_w, y, width: lane_w, height: SCROLLBAR_MARK_H }, FIND_MATCH_ACTIVE);
+                    fill(renderer, Rectangle { x: sb.x + lane_w, y, width: lane_w, height: SCROLLBAR_MARK_H }, style.find.active);
                 }
                 // Diagnostic lane (right): the severest mark in each pixel, at its
                 // exact y. Encoded severity `0` (empty) and `1` (Hint, deliberately
@@ -2122,10 +2047,10 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
                         _ => Severity::Error, // encoded 4
                     };
                     let y = mark_y(buffer.offset_to_point(off).row);
-                    fill(renderer, Rectangle { x: sb.x + 2.0 * lane_w, y, width: lane_w, height: SCROLLBAR_MARK_H }, severity_color(sev));
+                    fill(renderer, Rectangle { x: sb.x + 2.0 * lane_w, y, width: lane_w, height: SCROLLBAR_MARK_H }, style.diagnostics.severity(sev));
                 }
             });
-            let thumb = if state.scrollbar_grab.is_some() { SCROLLBAR_THUMB_ACTIVE } else { SCROLLBAR_THUMB };
+            let thumb = if state.scrollbar_grab.is_some() { style.scrollbar.thumb_active } else { style.scrollbar.thumb };
             fill(renderer, Rectangle { x: sb.x, y: sb.thumb_y, width: SCROLLBAR_WIDTH, height: sb.thumb_h }, thumb);
         }
 
@@ -2133,31 +2058,31 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
         // the same translucent thumb as the vertical bar, no overview markers. Its
         // track stops at the vertical bar, so the two meet at the corner cleanly.
         if let Some(hb) = self.hscrollbar(&rows, bounds, advance, line_h, scroll_x, state.scroll.rows(line_h)) {
-            let thumb = if state.hscrollbar_grab.is_some() { SCROLLBAR_THUMB_ACTIVE } else { SCROLLBAR_THUMB };
+            let thumb = if state.hscrollbar_grab.is_some() { style.scrollbar.thumb_active } else { style.scrollbar.thumb };
             fill(renderer, Rectangle { x: hb.thumb_x, y: hb.y, width: hb.thumb_w, height: SCROLLBAR_WIDTH }, thumb);
         }
 
         // Hover popup — a markdown box at the hovered word or hint part.
         if let Some((_, l)) = self.open_card(state, &rows, &geo) {
-            self.draw_hover(renderer, &l, &geo, text_color, state.hover_scroll);
+            self.draw_hover(renderer, &l, &geo, &style, state.hover_scroll);
         }
 
         // Signature-help box — above the caret, under the completion popup.
         if let Some(sig) = self.signature {
-            self.draw_signature(renderer, sig, &geo, text_color);
+            self.draw_signature(renderer, sig, &geo, &style);
         }
 
         // Fold hover preview — the collapsed fold's hidden content in a
         // floating panel, anchored under its `…` chip. In the overlay layer so it
         // rides over the code like the other popups.
         if let Some(opener) = state.fold_preview {
-            self.draw_fold_preview(renderer, &geo, opener, text_color);
+            self.draw_fold_preview(renderer, &geo, opener, &style);
         }
 
         // Completion popup — render it over everything, clipped to
         // the widget (it may legitimately cover the gutter).
         if let Some(list) = self.popup.filter(|l| !l.filtered.is_empty()) {
-            self.draw_popup(renderer, list, &geo, text_color);
+            self.draw_popup(renderer, list, &geo, &style);
         }
 
         // Close the overlay layer.
@@ -3093,9 +3018,9 @@ impl<Message> Editor<'_, Message> {
     /// Render a hover card laid out as `l` — a rich-markdown box. When the
     /// content is taller than `HOVER_MAX_VISIBLE` it scrolls (wheel-driven
     /// `hover_scroll`, snapped to whole lines) with an auto scrollbar.
-    fn draw_hover(&self, renderer: &mut iced::Renderer, l: &HoverLayout, geo: &Geo, text_color: Color, hover_scroll: f32) {
+    fn draw_hover(&self, renderer: &mut iced::Renderer, l: &HoverLayout, geo: &Geo, style: &Style, hover_scroll: f32) {
         let (advance, line_h) = (geo.advance(), geo.line_h());
-        fill_panel(renderer, l.rect, POPUP_SURFACE, POPUP_BORDER, 8.0);
+        fill_panel(renderer, l.rect, &style.popup, 8.0);
 
         let scroll = hover_scroll.clamp(0.0, l.max_scroll);
         let first = (scroll / line_h).round() as usize;
@@ -3109,14 +3034,14 @@ impl<Message> Editor<'_, Message> {
                 let n = run.chars().count();
                 if *st == MdStyle::Code {
                     let pill = Rectangle { x: rx - 2.0, y: ly + 1.0, width: n as f32 * advance + 4.0, height: line_h - 2.0 };
-                    fill_rounded(renderer, pill, CODE_PILL_BG, 3.0);
+                    fill_rounded(renderer, pill, style.popup.code, 3.0);
                 }
                 let font = if *st == MdStyle::Bold {
                     Font { weight: iced::font::Weight::Bold, ..self.font }
                 } else {
                     self.font
                 };
-                self.draw_run(renderer, run.clone(), Point::new(rx, ly), text_color, font, l.rect);
+                self.draw_run(renderer, run.clone(), Point::new(rx, ly), style.popup.text, font, l.rect);
                 col += n;
             }
         }
@@ -3128,7 +3053,7 @@ impl<Message> Editor<'_, Message> {
             let frac = if l.max_scroll > 0.0 { scroll / l.max_scroll } else { 0.0 };
             let thumb_y = l.rect.y + l.pad_y + frac * (track_h - thumb_h);
             let sbx = l.rect.x + l.rect.width - HOVER_SB_W - 1.0;
-            fill_rounded(renderer, Rectangle { x: sbx, y: thumb_y, width: HOVER_SB_W, height: thumb_h }, SCROLLBAR_THUMB, HOVER_SB_W / 2.0);
+            fill_rounded(renderer, Rectangle { x: sbx, y: thumb_y, width: HOVER_SB_W, height: thumb_h }, style.scrollbar.thumb, HOVER_SB_W / 2.0);
         }
     }
 
@@ -3142,7 +3067,7 @@ impl<Message> Editor<'_, Message> {
         renderer: &mut iced::Renderer,
         sig: &SignatureInfo,
         geo: &Geo,
-        text_color: Color,
+        style: &Style,
     ) {
         let (bounds, advance, line_h) = (geo.bounds(), geo.advance(), geo.line_h());
         let head = self.doc.selections().newest().head();
@@ -3150,8 +3075,7 @@ impl<Message> Editor<'_, Message> {
         // above-first flip below.
         let (caret_x, caret_top, caret_bottom) = self.popup_anchor(&self.doc.rows(), geo, head, Edge::Caret);
 
-        let dim = Color { a: 0.7, ..text_color };
-        let active = Color::from_rgb8(0x66, 0xd9, 0xef); // cyan — the active param
+        let dim = alpha(style.popup.text, 0.7);
 
         let label_cells = sig.label.chars().count();
         let doc_cells = sig.doc.as_ref().map_or(0, |d| d.chars().count());
@@ -3164,7 +3088,7 @@ impl<Message> Editor<'_, Message> {
         let x = caret_x.clamp(bounds.x, (bounds.x + bounds.width - width).max(bounds.x));
 
         let rect = Rectangle { x, y, width, height };
-        fill_panel(renderer, rect, POPUP_SURFACE, POPUP_BORDER, 8.0);
+        fill_panel(renderer, rect, &style.popup, 8.0);
 
         let tx = x + popup::POPUP_PAD;
         let ty = y + popup::POPUP_PAD;
@@ -3175,12 +3099,12 @@ impl<Message> Editor<'_, Message> {
             if let Some(sub) = sig.label.get(s..e) {
                 let prefix = sig.label[..s].chars().count();
                 let px = tx + prefix as f32 * advance;
-                self.draw_line(renderer, sub.to_string(), Point::new(px, ty), active, Alignment::Left, rect);
+                self.draw_line(renderer, sub.to_string(), Point::new(px, ty), style.popup.parameter, Alignment::Left, rect);
             }
         }
         if let Some(doc) = &sig.doc {
             let dy = ty + line_h;
-            self.draw_line(renderer, doc.clone(), Point::new(tx, dy), Color { a: 0.5, ..text_color }, Alignment::Left, rect);
+            self.draw_line(renderer, doc.clone(), Point::new(tx, dy), alpha(style.popup.text, 0.5), Alignment::Left, rect);
         }
     }
 
@@ -3188,17 +3112,17 @@ impl<Message> Editor<'_, Message> {
     /// left / detail right, the selected row highlighted), and the selected
     /// item's wrapped doc block below. Placement flips above the caret when
     /// there's no room below.
-    fn draw_popup(&self, renderer: &mut iced::Renderer, list: &PopupList, geo: &Geo, text_color: Color) {
+    fn draw_popup(&self, renderer: &mut iced::Renderer, list: &PopupList, geo: &Geo, style: &Style) {
         let line_h = geo.line_h();
         let (origin, size) = self.popup_layout(list, geo);
 
-        let dim = Color { a: 0.6, ..text_color };
+        let dim = alpha(style.popup.text, 0.6);
 
         // Elevated neutral surface (shared with the hover / signature box).
         // Opaque, so the editor text can't bleed through; drawn first, the rows +
         // selection paint on top.
         let rect = Rectangle { x: origin.x, y: origin.y, width: size.width, height: size.height };
-        fill_panel(renderer, rect, POPUP_SURFACE, POPUP_BORDER, 8.0);
+        fill_panel(renderer, rect, &style.popup, 8.0);
 
         let n = list.filtered.len();
         let visible = n.min(popup::POPUP_MAX_VISIBLE);
@@ -3209,9 +3133,9 @@ impl<Message> Editor<'_, Message> {
             let item = &list.items[fi as usize];
             let y = popup::row_y(origin.y, vis, line_h);
             if start + vis == list.selected as usize {
-                fill(renderer, Rectangle { x: origin.x, y, width: size.width, height: line_h }, POPUP_SELECT);
+                fill(renderer, Rectangle { x: origin.x, y, width: size.width, height: line_h }, style.popup.selected);
             }
-            self.draw_line(renderer, item.label.clone(), Point::new(row_x, y), kind_color(item.kind), Alignment::Left, rect);
+            self.draw_line(renderer, item.label.clone(), Point::new(row_x, y), style.popup.completion.kind(item.kind), Alignment::Left, rect);
             if let Some(detail) = &item.detail {
                 self.draw_line(renderer, detail.clone(), Point::new(right, y), dim, Alignment::Right, rect);
             }
@@ -3222,7 +3146,7 @@ impl<Message> Editor<'_, Message> {
         if doc_lines > 0 {
             if let Some(doc) = popup::selected_doc(list) {
                 let y = popup::row_y(origin.y, visible, line_h); // one past the last row
-                fill(renderer, Rectangle { x: origin.x, y, width: size.width, height: 1.0 }, POPUP_BORDER);
+                fill(renderer, Rectangle { x: origin.x, y, width: size.width, height: 1.0 }, style.popup.border);
                 renderer.fill_text(
                     Text {
                         content: doc.to_string(),
@@ -3504,7 +3428,7 @@ impl<Message> Editor<'_, Message> {
     /// the text after it right. The delimiters keep their span color; the
     /// closer stays a real position. All cell math comes from the core's one
     /// [`RowLayout`] owner.
-    #[allow(clippy::too_many_arguments)] // the row's text, spans and layout plus the frame's colors and clip
+    #[allow(clippy::too_many_arguments)] // the row's text, spans and layout plus the frame's style and clip
     fn draw_row_inline(
         &self,
         renderer: &mut iced::Renderer,
@@ -3513,8 +3437,7 @@ impl<Message> Editor<'_, Message> {
         origin: Point,
         geo: &Geo,
         row_layout: &RowLayout<'_>,
-        dim: Color,
-        text_color: Color,
+        style: &Style,
         clip: Rectangle,
     ) {
         let advance = geo.advance();
@@ -3532,22 +3455,22 @@ impl<Message> Editor<'_, Message> {
         };
         match spans {
             Some(spans) if !spans.is_empty() => {
-                for (range, color) in colored_runs(spans, line.len() as u32, text_color) {
+                for (range, color) in colored_runs(spans, line.len() as u32, style.text) {
                     seg(renderer, range, color);
                 }
             }
             _ => {
                 let mut cursor = 0u32;
                 for chip in row_layout.chips() {
-                    seg(renderer, cursor..chip.open_col + 1, text_color);
+                    seg(renderer, cursor..chip.open_col + 1, style.text);
                     cursor = chip.close_col;
                 }
-                seg(renderer, cursor..line.len() as u32, text_color);
+                seg(renderer, cursor..line.len() as u32, style.text);
             }
         }
         // The `…` chip between each pair's brackets, centered on the collapsed gap.
         // Where the selection wash already backs the chip, the idle pill is
-        // suppressed: it is `POPUP_SELECT` (darker than the wash), so on a selected
+        // suppressed: it differs from the wash, so on a selected
         // row it would island as a dark box ringed by a lighter-wash margin — the
         // "space to the left of the `…`" artifact. The `…` still renders on the
         // wash, exactly like any other selected glyph.
@@ -3555,29 +3478,28 @@ impl<Message> Editor<'_, Message> {
         for chip in row_layout.chips() {
             let mid = origin.x + chip.center * advance;
             // On a selected row the wash already backs the chip, so the idle pill
-            // (`POPUP_SELECT`, darker than the wash) is dropped — else it islands as
+            // (another color than the wash) is dropped — else it islands as
             // a dark box ringed by a lighter-wash margin (the "space to the left of
             // the `…`" artifact). Without the pill's contrast the `dim` dots would
             // vanish into the wash, so they render at full glyph color there.
             let dots = if self.range_selected(row_start + chip.open_col + 1, row_start + chip.close_col) {
-                text_color
+                style.text
             } else {
-                fill_rounded(renderer, geo.chip_pill(mid, origin.y), POPUP_SELECT, CHIP_PILL_RADIUS);
-                dim
+                fill_rounded(renderer, geo.chip_pill(mid, origin.y), style.chip.background, CHIP_PILL_RADIUS);
+                style.muted
             };
             self.draw_line(renderer, "…".to_string(), Point::new(mid, origin.y), dots, Alignment::Center, clip);
         }
         // Padding cells stay editor background, per the LSP spec's
         // `paddingLeft` / `paddingRight`.
-        let label_color = Color { a: INLAY_TEXT_A, ..text_color };
         for inlay in row_layout.inlays() {
             if let Some(pill) = self.inlay_pill(inlay, geo, origin.y) {
-                fill_rounded(renderer, pill, POPUP_SELECT, CHIP_PILL_RADIUS);
+                fill_rounded(renderer, pill, style.chip.background, CHIP_PILL_RADIUS);
             }
             let mut cell = inlay.cell + u32::from(inlay.padding.left);
             for part in inlay.hint.parts() {
                 let text = part.text();
-                self.draw_line(renderer, text.to_owned(), Point::new(origin.x + cell as f32 * advance, origin.y), label_color, Alignment::Left, clip);
+                self.draw_line(renderer, text.to_owned(), Point::new(origin.x + cell as f32 * advance, origin.y), style.chip.inlay, Alignment::Left, clip);
                 cell += text.chars().count() as u32;
             }
         }
@@ -3690,7 +3612,7 @@ impl<Message> Editor<'_, Message> {
     /// collapsed pair's opening-bracket offset; a no-op if it is not a live
     /// collapsed fold (e.g. expanded since the preview armed) or its header is
     /// scrolled/folded out of view.
-    fn draw_fold_preview(&self, renderer: &mut iced::Renderer, geo: &Geo, opener: u32, text_color: Color) {
+    fn draw_fold_preview(&self, renderer: &mut iced::Renderer, geo: &Geo, opener: u32, style: &Style) {
         let (bounds, advance, line_h) = (geo.bounds(), geo.advance(), geo.line_h());
         if !self.doc.folds().is_folded(opener) {
             return; // expanded since the preview armed — nothing hidden
@@ -3748,20 +3670,20 @@ impl<Message> Editor<'_, Message> {
         let below = line_top + line_h + 2.0;
         let y = if below + height <= bounds.y + bounds.height { below } else { (line_top - height - 2.0).max(bounds.y) };
         let rect = Rectangle { x, y, width, height };
-        fill_panel(renderer, rect, POPUP_SURFACE, POPUP_BORDER, 4.0);
+        fill_panel(renderer, rect, &style.popup, 4.0);
         // Content lines, shifted left by the stripped indent, in their syntax colors.
         let sx = rect.x + pad - min_cells as f32 * advance;
         for (i, &r) in rows[..shown].iter().enumerate() {
             let ry = rect.y + pad + i as f32 * line_h;
             match self.doc.highlight_line_spans(r) {
                 Some(spans) if !spans.is_empty() => {
-                    self.draw_spans(renderer, &buffer.line(r), spans, Point::new(sx, ry), advance, text_color, rect);
+                    self.draw_spans(renderer, &buffer.line(r), spans, Point::new(sx, ry), advance, style.popup.text, rect);
                 }
                 _ => {
                     let line = buffer.line(r);
                     let l = line.trim_start();
                     if !l.is_empty() {
-                        self.draw_line(renderer, expand_tabs(l, line_indent_cells(&line)), Point::new(rect.x + pad, ry), text_color, Alignment::Left, rect);
+                        self.draw_line(renderer, expand_tabs(l, line_indent_cells(&line)), Point::new(rect.x + pad, ry), style.popup.text, Alignment::Left, rect);
                     }
                 }
             }
@@ -3769,7 +3691,7 @@ impl<Message> Editor<'_, Message> {
         if more > 0 {
             let ry = rect.y + pad + shown as f32 * line_h;
             let msg = format!("… {more} more line{}", if more == 1 { "" } else { "s" });
-            self.draw_line(renderer, msg, Point::new(rect.x + pad, ry), Color { a: 0.6, ..text_color }, Alignment::Left, rect);
+            self.draw_line(renderer, msg, Point::new(rect.x + pad, ry), alpha(style.popup.text, 0.6), Alignment::Left, rect);
         }
     }
 
@@ -4144,27 +4066,6 @@ fn line_indent_cells(line: &str) -> u32 {
     display_map::expand(line, ws, TAB)
 }
 
-/// Completion-item label color by kind — one accent per kind, so the
-/// popup's labels are colored by what they complete to (a theme may override).
-fn kind_color(kind: CompletionKind) -> Color {
-    match kind {
-        CompletionKind::Keyword | CompletionKind::Construct => Color::from_rgb8(0xff, 0x61, 0x8d), // pink
-        CompletionKind::Type => Color::from_rgb8(0x66, 0xd9, 0xef), // cyan
-        CompletionKind::Param | CompletionKind::Field => Color::from_rgb8(0xfd, 0x97, 0x1f), // orange
-        CompletionKind::Value | CompletionKind::Event => Color::from_rgb8(0xa6, 0xe2, 0x2e), // green
-        CompletionKind::Symbol | CompletionKind::Method => Color::from_rgb8(0xae, 0x81, 0xff), // purple
-    }
-}
-
-fn severity_color(sev: Severity) -> Color {
-    match sev {
-        Severity::Error => Color::from_rgb8(0xff, 0x61, 0x69),   // red
-        Severity::Warning => Color::from_rgb8(0xfc, 0xe5, 0x66), // yellow
-        Severity::Info => Color::from_rgb8(0x5a, 0xd4, 0xe6),    // blue
-        Severity::Hint => Color::from_rgb8(0x94, 0x8a, 0xe3),    // muted purple
-    }
-}
-
 /// Rasterize a diagnostic squiggle from `x0` to `x1` at vertical `baseline` into
 /// 1-px vertical spans. The wave is a sine anchored at `x0`
 /// (half-period [`SQUIGGLE_HALF_PERIOD`], amplitude [`SQUIGGLE_AMPLITUDE`]); each
@@ -4330,20 +4231,20 @@ fn fill_rounded(renderer: &mut iced::Renderer, bounds: Rectangle, color: Color, 
 
 /// Draw a floating panel: a rounded quad with a colored 1-px border and a soft
 /// drop shadow — the shared hover/popup surface.
-fn fill_panel(renderer: &mut iced::Renderer, bounds: Rectangle, fill: Color, border_color: Color, radius: f32) {
+fn fill_panel(renderer: &mut iced::Renderer, bounds: Rectangle, popup: &style::Popup, radius: f32) {
     use iced::advanced::Renderer as _;
     renderer.fill_quad(
         renderer::Quad {
             bounds,
-            border: border::rounded(radius).color(border_color).width(1.0),
+            border: border::rounded(radius).color(popup.border).width(1.0),
             shadow: Shadow {
-                color: Color::from_rgba8(0, 0, 0, 0.36),
+                color: popup.shadow,
                 offset: Vector::new(0.0, 2.0),
                 blur_radius: 8.0,
             },
             snap: true,
         },
-        fill,
+        popup.surface,
     );
 }
 
