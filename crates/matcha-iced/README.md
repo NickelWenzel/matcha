@@ -64,6 +64,9 @@ There are three crates:
   the text moved while a reply was in flight, the client drops the reply. It
   also restarts a server that crashes.
 - **Diagnostics** as squiggles, hover text and scrollbar marks.
+- **A minimap** (the `minimap` feature) left of the scrollbar, with the syntax
+  colors, selections, find matches and diagnostics. Click it to jump, or drag
+  its slider to scroll.
 
 On each keystroke, carets, find matches, diagnostics and snippet stops move
 through a windowed or O(log n) update, so typing doesn't slow down as the
@@ -313,12 +316,23 @@ double-click inserts the hint's text. The library binds no toggle key.
 `examples/lsp` runs two tabs against a scripted in-process server and shows
 the traffic. `crates/matcha-lsp/README.md` covers the client in depth.
 
+## Minimap
+
+Enable the `minimap` feature and call `.minimap(true)`, or `set_minimap` at
+runtime. The map is off until then, and the library binds no toggle key. It is
+drawn as images, so the feature also turns on iced's image support.
+
+The map takes its width from the text. If you float something over the top
+right corner of the editor, `Action::MinimapResized` tells you how much room to
+leave. `Style::minimap` holds the slider's colors.
+
 ## Examples
 
 ```bash
 cargo run -p matcha-iced --example minimal   # the CodeEditor quick start above
 cargo run -p matcha-iced --features lsp,tree-sitter --example scratch   # rust-analyzer, on a scratch crate
 cargo run -p matcha-iced --features lsp,tree-sitter --example scratch -- path/to/file.rs   # …or on your file
+cargo run -p matcha-iced --features lsp,tree-sitter,minimap --example scratch   # …with the minimap
 cargo run -p matcha-iced --features tree-sitter --example tree_sitter   # the quick start with a tree-sitter grammar
 cargo run -p matcha-iced --features lsp --example lsp   # two tabs on a scripted language server
 ```
@@ -336,7 +350,8 @@ when the window closes.
 Ctrl+S (Cmd+S on macOS) saves, which also refreshes rust-analyzer's `cargo check`
 diagnostics. The button by the status line turns check-on-save off and on. Ctrl+I
 toggles the inlay hints, Ctrl+Shift+W the whitespace marks, and Ctrl+Shift+T
-switches between the dark and the light theme.
+switches between the dark and the light theme. With the `minimap` feature,
+Ctrl+Shift+M shows or hides the map.
 
 `lsp` shows the traffic panel next to the editor. Press F12 on `greet` to jump to
 its definition, F2 to rename it across both files, or Shift+Alt+F to format. Its

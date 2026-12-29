@@ -22,8 +22,10 @@
 //! then re-runs `cargo check`, and the button by the status line turns that off and on through
 //! `Client::configure`. Ctrl+Shift+W (Cmd+Shift+W) shows or hides the whitespace marks: `·` for
 //! a space, `→` for a tab. Ctrl+Shift+T (Cmd+Shift+T) switches between the dark and the light
-//! theme; `--light` starts in the light one. Ctrl+I (Cmd+I) turns the inlay hints off and on. The line under the
-//! status shows the server's latest log line. Closing the window shuts the server down first.
+//! theme; `--light` starts in the light one. Ctrl+I (Cmd+I) turns the inlay hints off and on.
+//! With the `minimap` feature the window has a minimap, and Ctrl+Shift+M (Cmd+Shift+M) hides or
+//! shows it. The line under the status shows the server's latest log line. Closing the window
+//! shuts the server down first.
 //!
 //! The captures, `record_showcase` and the browser window use the demo language server
 //! (`shared/demo_server.rs`), which runs in-process on the client's memory transport. It answers
@@ -183,6 +185,8 @@ pub struct App {
     log: String,
     /// Whether inlay hints show; Ctrl+I flips it.
     hints: bool,
+    #[cfg(feature = "minimap")]
+    show_minimap: bool,
     /// Whether the editor draws whitespace marks; Ctrl+Shift+W flips it.
     show_whitespace: bool,
     /// Whether the app is light; Ctrl+Shift+T flips it.
@@ -227,6 +231,9 @@ pub enum Message {
     ToggleTheme,
     /// Turn inlay hints off or on.
     ToggleHints,
+    /// Hide or show the minimap.
+    #[cfg(feature = "minimap")]
+    ToggleMinimap,
     /// Write the document to its file and tell the server.
     #[cfg(not(target_family = "wasm"))]
     Save,
@@ -312,6 +319,8 @@ impl App {
             status: String::new(),
             log: String::new(),
             hints: true,
+            #[cfg(feature = "minimap")]
+            show_minimap: true,
             show_whitespace: false,
             light: false,
             #[cfg(not(target_family = "wasm"))]
@@ -407,6 +416,12 @@ impl App {
                 } else {
                     matcha_iced::matcha_dark_theme()
                 });
+                Task::none()
+            }
+            #[cfg(feature = "minimap")]
+            Message::ToggleMinimap => {
+                self.show_minimap = !self.show_minimap;
+                self.editor.set_minimap(self.show_minimap);
                 Task::none()
             }
             Message::ToggleHints => {
@@ -529,8 +544,8 @@ fn close_requests() -> Subscription<Message> {
 }
 
 /// The app's chords, each with Ctrl (Cmd on macOS), without Alt and not repeated: Shift+W
-/// toggles the whitespace marks, Shift+T the theme, I the inlay hints, and S saves. The editor binds none of them,
-/// so they reach `keyboard::listen`.
+/// toggles the whitespace marks, Shift+T the theme, Shift+M the minimap, I the inlay hints, and S
+/// saves. The editor binds none of them, so they reach `keyboard::listen`.
 fn chord(event: keyboard::Event) -> Option<Message> {
     let keyboard::Event::KeyPressed { key: Key::Character(c), modifiers, repeat: false, .. } = event else {
         return None;
@@ -542,6 +557,8 @@ fn chord(event: keyboard::Event) -> Option<Message> {
         ("w", true) => Some(Message::ToggleWhitespace),
         ("t", true) => Some(Message::ToggleTheme),
         ("i", false) => Some(Message::ToggleHints),
+        #[cfg(feature = "minimap")]
+        ("m", true) => Some(Message::ToggleMinimap),
         #[cfg(not(target_family = "wasm"))]
         ("s", false) => Some(Message::Save),
         _ => None,
@@ -1082,6 +1099,8 @@ mod tests {
         };
         assert!(matches!(chord(press("W", Modifiers::COMMAND | Modifiers::SHIFT, false)), Some(Message::ToggleWhitespace)));
         assert!(matches!(chord(press("i", Modifiers::COMMAND, false)), Some(Message::ToggleHints)));
+        #[cfg(feature = "minimap")]
+        assert!(matches!(chord(press("M", Modifiers::COMMAND | Modifiers::SHIFT, false)), Some(Message::ToggleMinimap)));
         #[cfg(not(target_family = "wasm"))]
         assert!(matches!(chord(press("s", Modifiers::COMMAND, false)), Some(Message::Save)));
         for (c, modifiers, repeat, what) in [
