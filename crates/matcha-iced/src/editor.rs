@@ -300,6 +300,10 @@ pub enum Action {
     /// ends where the scrollbar starts; an app floating something over the top
     /// right corner keeps clear of both. Not an edit.
     MinimapResized(f32),
+    /// The buffer rows the minimap shows changed, empty when it is hidden. An
+    /// app that wants them highlighted aims the highlight window at them as well
+    /// as at the viewport. Not an edit.
+    MinimapRowsChanged(Range<u32>),
     /// Move the completion popup's selection up / down. Published (and the
     /// key captured) only while the popup is open; the app drives the controller.
     PopupUp,
@@ -424,6 +428,7 @@ impl Action {
                 | Action::SelectAll
                 | Action::ViewportChanged(_)
                 | Action::MinimapResized(_)
+                | Action::MinimapRowsChanged(_)
                 | Action::PopupUp
                 | Action::PopupDown
                 | Action::PopupAccept
@@ -544,6 +549,8 @@ struct State {
     last_reported_viewport: Range<u32>,
     /// The width last published through `Action::MinimapResized`.
     last_reported_minimap: f32,
+    /// The rows last published through `Action::MinimapRowsChanged`.
+    last_reported_minimap_rows: Range<u32>,
     /// Physical pixels per logical one.
     scale: f32,
     #[cfg(feature = "minimap")]
@@ -634,6 +641,7 @@ impl Default for State {
             hscrollbar_grab: None,
             last_reported_viewport: u32::MAX..u32::MAX,
             last_reported_minimap: 0.0,
+            last_reported_minimap_rows: 0..0,
             scale: 1.0,
             #[cfg(feature = "minimap")]
             minimap_tiles: RefCell::default(),
@@ -2209,10 +2217,20 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
             state.last_reported_viewport = visible.clone();
             shell.publish((self.on_action)(Action::ViewportChanged(visible)));
         }
-        let map_width = self.minimap_layout(state, bounds).map_or(0.0, |map| map.bounds.width);
+        let map = self.minimap_layout(state, bounds);
+        let map_width = map.map_or(0.0, |map| map.bounds.width);
         if map_width != state.last_reported_minimap {
             state.last_reported_minimap = map_width;
             shell.publish((self.on_action)(Action::MinimapResized(map_width)));
+        }
+        let map_rows = map.map(|map| map.tile_rows()).filter(|rows| !rows.is_empty()).map_or(0..0, |rows| {
+            let folds = self.fold_map();
+            let buffer = |row: u32| folds.to_buffer_row(folds.display_row_at(f64::from(row))).0;
+            buffer(rows.start)..buffer(rows.end - 1) + 1
+        });
+        if map_rows != state.last_reported_minimap_rows {
+            state.last_reported_minimap_rows = map_rows.clone();
+            shell.publish((self.on_action)(Action::MinimapRowsChanged(map_rows)));
         }
 
         match event {
@@ -6025,7 +6043,26 @@ mod tests {
         assert_eq!(again.actions, [], "an unchanged width is not reported again");
         let hidden = pump_editor(Editor::new(&doc, |a| a), again.cache, &mut r, on_map, &press);
         assert!(hidden.actions.contains(&Action::MinimapResized(0.0)));
+        assert!(hidden.actions.contains(&Action::MinimapRowsChanged(0..0)));
         assert!(hidden.actions.iter().any(|a| matches!(a, Action::PlaceCaret(_) | Action::DragSelect { .. })));
+    }
+
+    /// The map's rows are reported in buffer rows, whole tiles at a time.
+    #[cfg(feature = "minimap")]
+    #[test]
+    fn the_minimap_reports_the_buffer_rows_it_shows() {
+        let mut doc = Document::new(&format!("a {{\n{}}}\n{}", "x\n".repeat(500), "y\n".repeat(1000))).expect("doc fits");
+        let mut r = headless_renderer();
+        let mut rows = |doc: &Document| {
+            let cache = iced_runtime::user_interface::Cache::new();
+            let event = [iced::Event::Mouse(mouse::Event::CursorMoved { position: Point::ORIGIN })];
+            let out = pump_editor(Editor::new(doc, |a| a).minimap(true), cache, &mut r, Point::ORIGIN, &event);
+            out.actions.into_iter().find_map(|a| if let Action::MinimapRowsChanged(rows) = a { Some(rows) } else { None })
+        };
+        let open = rows(&doc).expect("reported");
+        assert_eq!((open.start, open.end % 64), (0, 0));
+        doc.toggle_fold_opener(2);
+        assert_eq!(rows(&doc), Some(0..open.end + 501), "the hidden rows lie between");
     }
 
     /// Rendering a different document in the same tree position starts the

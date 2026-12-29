@@ -9,11 +9,7 @@ use iced::advanced::Renderer as _;
 use iced::{Color, Rectangle};
 use matcha_core::{display_map, Bias, Buffer, Document, HighlightSpan, Point};
 
-use super::{Minimap, MAX_COLS};
-
-/// Small enough for iced's same-frame upload (below 2 MiB) at any scale, so a
-/// repainted tile never flickers.
-const TILE_ROWS: u32 = 64;
+use super::{Minimap, MAX_COLS, TILE_ROWS};
 
 const TAB: u32 = display_map::default_tab_size();
 
@@ -33,11 +29,8 @@ struct Line<'a> {
 impl Tiles {
     /// Draw the rows on `map`, text without a highlight in `plain`.
     pub(crate) fn draw(&mut self, renderer: &mut iced::Renderer, map: &Minimap, doc: &Document, plain: Color) {
-        let rows = map.rows();
-        if rows.is_empty() {
-            return;
-        }
-        let tiles = rows.start / TILE_ROWS..(rows.end - 1) / TILE_ROWS + 1;
+        let rows = map.tile_rows();
+        let tiles = rows.start / TILE_ROWS..rows.end.div_ceil(TILE_ROWS);
         self.0.retain(|tile, _| tiles.contains(tile));
 
         let plain = plain.into_rgba8();
