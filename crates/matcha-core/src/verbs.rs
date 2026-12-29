@@ -13,7 +13,6 @@
 //! lives in the widget layer.
 
 use core::ops::Range;
-use std::borrow::Cow;
 
 use crate::autoclose;
 use crate::buffer::Buffer;
@@ -608,63 +607,73 @@ impl Document {
     }
 
     /// Toggle the line comment on every line the selections span (Ctrl+/).
-    /// If ANY spanned non-blank line is uncommented, comment them all —
-    /// `prefix + " "` inserted at the block's minimum indent column,
-    /// so the markers align — otherwise strip each line's prefix (and one
-    /// following space). Blank lines are skipped, unless EVERY spanned line is
-    /// blank (the start-a-comment-here case, which appends the prefix). One
-    /// transaction; the selections rebase through it and survive. A no-op until
-    /// the app injects a prefix ([`Document::set_line_comment`]) — the core
-    /// knows no language.
+    /// If ANY spanned non-blank line is uncommented, comment them all as
+    /// [`comment_lines`](Self::comment_lines) does; otherwise uncomment them as
+    /// [`uncomment_lines`](Self::uncomment_lines) does. An all-blank span is
+    /// commented. A no-op without a prefix ([`Document::set_line_comment`]).
     pub fn toggle_line_comment(&mut self) {
-        let Some(prefix) = self.line_comment().map(str::to_owned) else { return };
+        let Some(prefix) = self.line_comment() else { return };
+        let mut lines = self
+            .spanned_rows()
+            .into_iter()
+            .map(|row| self.buffer.line(row))
+            .filter(|line| !line.trim().is_empty())
+            .peekable();
+        let commented =
+            lines.peek().is_some() && lines.all(|line| line.trim_start().starts_with(prefix));
+        if commented {
+            self.uncomment_lines();
+        } else {
+            self.comment_lines();
+        }
+    }
+
+    /// Comment every line the selections span (Ctrl+K Ctrl+C), including lines
+    /// that are already commented, which gain a second marker.
+    /// `prefix + " "` goes in at the block's minimum indent column, so the
+    /// markers align. Blank lines are skipped, unless EVERY spanned line is
+    /// blank (the start-a-comment-here case, which appends the prefix). One
+    /// transaction; the selections survive. A no-op until the app injects a
+    /// prefix ([`Document::set_line_comment`]) — the core knows no language.
+    pub fn comment_lines(&mut self) {
+        let Some(prefix) = self.line_comment() else { return };
+        let buffer = &self.buffer;
         let rows = self.spanned_rows();
-        let ops: Vec<EditOp> = {
-            let buffer = &self.buffer;
-            let lines: Vec<(u32, Cow<str>)> = rows.iter().map(|&r| (r, buffer.line(r))).collect();
-            let non_blank: Vec<(u32, &str)> = lines
-                .iter()
-                .map(|(r, l)| (*r, l.as_ref()))
-                .filter(|(_, l)| !l.trim().is_empty())
-                .collect();
-            if non_blank.is_empty() {
-                // Every spanned line is blank: start a comment on each.
-                lines
-                    .iter()
-                    .map(|&(row, _)| {
-                        let at = buffer.point_to_offset(Point::new(row, buffer.line_len(row)));
-                        EditOp::new(at..at, format!("{prefix} "))
-                    })
-                    .collect()
-            } else if non_blank.iter().any(|(_, l)| !l.trim_start().starts_with(&prefix)) {
-                // Comment: markers aligned at the block's minimum indent.
-                let indent = |l: &str| tail_start_col(l);
-                let min_indent = non_blank.iter().map(|(_, l)| indent(l)).min().unwrap_or(0);
-                non_blank
-                    .iter()
-                    .map(|&(row, _)| {
-                        let at = buffer.point_to_offset(Point::new(row, min_indent));
-                        EditOp::new(at..at, format!("{prefix} "))
-                    })
-                    .collect()
-            } else {
-                // Uncomment: strip the prefix plus one following space.
-                non_blank
-                    .iter()
-                    .map(|&(row, line)| {
-                        let ws = tail_start_col(line) as usize;
-                        let start = buffer.point_to_offset(Point::new(row, ws as u32));
-                        let mut end = start + prefix.len() as u32;
-                        if line[ws + prefix.len()..].starts_with(' ') {
-                            end += 1;
-                        }
-                        EditOp::delete(start..end)
-                    })
-                    .collect()
-            }
+        let indents: Vec<(u32, u32)> = rows
+            .iter()
+            .map(|&row| (row, buffer.line(row)))
+            .filter(|(_, line)| !line.trim().is_empty())
+            .map(|(row, line)| (row, tail_start_col(&line)))
+            .collect();
+        let insert = |row, col| {
+            EditOp::insert(buffer.point_to_offset(Point::new(row, col)), format!("{prefix} "))
         };
-        // `edit_grouped` rebases the selections through the patch, so the
-        // selection (or caret) survives the toggle in place.
+        let ops = match indents.iter().map(|&(_, indent)| indent).min() {
+            Some(col) => indents.iter().map(|&(row, _)| insert(row, col)).collect(),
+            None => rows.iter().map(|&row| insert(row, buffer.line_len(row))).collect(),
+        };
+        let _ = self.edit_grouped(ops, GroupingHint::discrete());
+    }
+
+    /// Strip one line-comment marker, plus one following space, from every
+    /// commented line the selections span (Ctrl+K Ctrl+U). Other lines stay as
+    /// they are. One transaction; the selections survive. A no-op without a
+    /// prefix ([`Document::set_line_comment`]).
+    pub fn uncomment_lines(&mut self) {
+        let Some(prefix) = self.line_comment() else { return };
+        let buffer = &self.buffer;
+        let ops = self
+            .spanned_rows()
+            .into_iter()
+            .filter_map(|row| {
+                let line = buffer.line(row);
+                let col = tail_start_col(&line);
+                let rest = line[col as usize..].strip_prefix(prefix)?;
+                let len = prefix.len() + usize::from(rest.starts_with(' '));
+                let start = buffer.point_to_offset(Point::new(row, col));
+                Some(EditOp::delete(start..start + len as u32))
+            })
+            .collect();
         let _ = self.edit_grouped(ops, GroupingHint::discrete());
     }
 
@@ -1200,6 +1209,36 @@ mod tests {
         b.toggle_line_comment();
         assert_eq!(b.text(), "// ");
         assert_eq!(b.selections().newest().head(), 3, "caret rebased after the prefix");
+    }
+
+    #[test]
+    fn comment_lines_comments_already_commented_lines_too() {
+        let mut d = doc("  // a\n\n    b");
+        d.comment_lines();
+        assert_eq!(d.text(), "  // a\n\n    b", "no prefix, no edit");
+        d.set_line_comment(Some("//"));
+        d.select_all();
+        d.comment_lines();
+        assert_eq!(d.text(), "  // // a\n\n  //   b");
+        assert!(!d.selections().newest().is_empty(), "the selection survives");
+        d.undo();
+        assert_eq!(d.text(), "  // a\n\n    b", "one undo step");
+    }
+
+    #[test]
+    fn uncomment_lines_strips_one_marker_and_leaves_other_lines() {
+        let mut d = doc("  // // a\n\nb // c\n//d");
+        d.select_all();
+        d.uncomment_lines();
+        assert_eq!(d.text(), "  // // a\n\nb // c\n//d", "no prefix, no edit");
+        d.set_line_comment(Some("//"));
+        d.uncomment_lines();
+        assert_eq!(d.text(), "  // a\n\nb // c\nd");
+        d.uncomment_lines();
+        assert_eq!(d.text(), "  a\n\nb // c\nd");
+        let revision = d.revision();
+        d.uncomment_lines();
+        assert_eq!(d.revision(), revision, "nothing left to strip is no edit");
     }
 
     #[test]
