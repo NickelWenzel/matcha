@@ -67,6 +67,8 @@ pub struct Style {
     pub popup: Popup,
     /// The scrollbars.
     pub scrollbar: Scrollbar,
+    /// The minimap.
+    pub minimap: Minimap,
     /// The find and rename bars.
     pub bar: Bar,
 }
@@ -157,6 +159,16 @@ pub struct Scrollbar {
     pub thumb: Color,
     /// The thumb while it is dragged.
     pub thumb_active: Color,
+}
+
+/// The minimap.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct Minimap {
+    /// Over the part of the map the editor shows, while the pointer is on it.
+    pub slider: Color,
+    /// The slider while it is dragged.
+    pub slider_active: Color,
 }
 
 /// The find and rename bars.
@@ -254,6 +266,7 @@ impl Style {
                 },
             },
             scrollbar: Scrollbar { thumb: alpha(hex(0x797979), 0.4), thumb_active: alpha(hex(0xBFBFBF), 0.4) },
+            minimap: Minimap { slider: alpha(hex(0x797979), 0.2), slider_active: alpha(hex(0xBFBFBF), 0.2) },
             bar: Bar {
                 surface: hex(0x252526),
                 border: hex(0x454545),
@@ -311,6 +324,7 @@ impl Style {
                 },
             },
             scrollbar: Scrollbar { thumb: alpha(hex(0x646464), 0.4), thumb_active: alpha(Color::BLACK, 0.5) },
+            minimap: Minimap { slider: alpha(hex(0x646464), 0.2), slider_active: alpha(Color::BLACK, 0.25) },
             bar: Bar {
                 surface: hex(0xF6F6F7),
                 border: hex(0xC8C8C8),

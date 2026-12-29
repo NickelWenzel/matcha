@@ -29,15 +29,24 @@ pub(crate) struct Minimap {
     cell: u32,
     /// Physical pixels of map above `bounds`.
     scrolled: u64,
-    total_rows: u32,
+    scroll: Scroll,
+    /// Logical pixels the slider moves per row the editor scrolls.
+    slider_step: f64,
 }
 
 /// The scroll state a [`Minimap`] follows, in display rows.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Scroll {
     pub(crate) top: f64,
     pub(crate) viewport: f64,
     pub(crate) total: u32,
+}
+
+impl Scroll {
+    /// How far the editor scrolls.
+    fn max_top(&self) -> f64 {
+        (f64::from(self.total) - self.viewport).max(0.0)
+    }
 }
 
 impl Minimap {
@@ -58,19 +67,46 @@ impl Minimap {
         // ends together.
         let row_px = f64::from(2.0 * cell);
         let overflow = f64::from(scroll.total) - f64::from(area.height * scale) / row_px;
-        let scrollable = f64::from(scroll.total) - scroll.viewport;
-        let first = if overflow > 0.0 && scrollable > 0.0 {
-            (scroll.top / scrollable).clamp(0.0, 1.0) * overflow
-        } else {
-            0.0
-        };
+        let scrollable = scroll.max_top();
+        // Map rows scrolled per row the editor scrolls.
+        let pace = if overflow > 0.0 && scrollable > 0.0 { overflow / scrollable } else { 0.0 };
+        let first = scroll.top.clamp(0.0, scrollable) * pace;
         Some(Self {
             bounds: Rectangle { x, width: right - x, ..area },
             scale,
             cell: cell as u32,
             scrolled: (first * row_px).round() as u64,
-            total_rows: scroll.total,
+            scroll,
+            slider_step: (1.0 - pace) * row_px / f64::from(scale),
         })
+    }
+
+    /// The slider: the part of the map the editor shows.
+    pub(crate) fn slider(&self) -> Rectangle {
+        let row = f64::from(2 * self.cell) / f64::from(self.scale);
+        let height = (self.scroll.viewport * row) as f32;
+        Rectangle {
+            y: self.bounds.y + (self.scroll.top * self.slider_step) as f32,
+            height: height.min(self.bounds.height),
+            ..self.bounds
+        }
+    }
+
+    /// The scroll position that puts the slider's top at `y`, the inverse of
+    /// [`slider`](Self::slider).
+    pub(crate) fn top_for_slider(&self, y: f32) -> f64 {
+        if self.slider_step <= 0.0 {
+            return self.scroll.top;
+        }
+        (f64::from(y - self.bounds.y) / self.slider_step).clamp(0.0, self.scroll.max_top())
+    }
+
+    /// The scroll position that centers the row drawn at `y`, or the last row
+    /// below the end of the text.
+    pub(crate) fn top_centering(&self, y: f32) -> f64 {
+        let px = self.scrolled as f64 + f64::from((y - self.bounds.y) * self.scale);
+        let row = (px / f64::from(2 * self.cell)).floor().min(f64::from(self.scroll.total) - 1.0);
+        (row + 0.5 - self.scroll.viewport / 2.0).clamp(0.0, self.scroll.max_top())
     }
 
     /// The display rows of every tile at least partly on the map.
@@ -80,14 +116,14 @@ impl Minimap {
             return rows;
         }
         let start = rows.start / TILE_ROWS * TILE_ROWS;
-        start..rows.end.next_multiple_of(TILE_ROWS).min(self.total_rows)
+        start..rows.end.next_multiple_of(TILE_ROWS).min(self.scroll.total)
     }
 
     /// The display rows at least partly on the map.
     pub(crate) fn rows(&self) -> Range<u32> {
         let row = u64::from(2 * self.cell);
         let end = self.scrolled + (self.bounds.height * self.scale).ceil() as u64;
-        let clamp = |rows: u64| rows.min(u64::from(self.total_rows)) as u32;
+        let clamp = |rows: u64| rows.min(u64::from(self.scroll.total)) as u32;
         clamp(self.scrolled / row)..clamp(end.div_ceil(row))
     }
 }
@@ -131,6 +167,34 @@ mod tests {
                 assert!(rows.start <= top && top + 20 <= rows.end, "{scale} {top}: {rows:?}");
             }
         }
+    }
+
+    #[test]
+    fn the_slider_covers_the_viewport_and_stays_on_the_map() {
+        assert_eq!((map(1.0, 0.0, 1000).slider().y, map(1.0, 0.0, 1000).slider().height), (0.0, 40.0));
+        assert_eq!(map(1.0, 980.0, 1000).slider().y, 360.0, "flush with the bottom");
+        assert_eq!(map(1.0, 80.0, 100).slider().y, 160.0, "a short map does not scroll under it");
+        assert_eq!(map(1.0, 0.0, 5).slider().y, 0.0, "nothing to scroll");
+    }
+
+    #[test]
+    fn dragging_the_slider_inverts_drawing_it() {
+        for (total, top) in [(100, 33.25), (1000, 0.0), (1000, 490.5), (1000, 980.0), (2_000_000, 1_234_567.0)] {
+            let map = map(1.5, top, total);
+            let back = map.top_for_slider(map.slider().y);
+            assert!((back - top).abs() < f64::from(total) * 1e-6, "{total} {top}: {back}");
+        }
+        assert_eq!(map(1.0, 0.0, 1000).top_for_slider(9999.0), 980.0);
+        assert_eq!(map(1.0, 0.0, 1000).top_for_slider(-50.0), 0.0);
+        assert_eq!(map(1.0, 0.0, 5).top_for_slider(50.0), 0.0);
+    }
+
+    #[test]
+    fn a_click_centers_the_row_under_it() {
+        assert_eq!(map(1.0, 0.0, 1000).top_centering(200.0), 90.5);
+        assert_eq!(map(1.0, 980.0, 1000).top_centering(1.0), 790.5, "on a scrolled map");
+        assert_eq!(map(1.0, 0.0, 1000).top_centering(2.0), 0.0);
+        assert_eq!(map(1.0, 0.0, 100).top_centering(399.0), 80.0, "below the text");
     }
 
     #[test]
