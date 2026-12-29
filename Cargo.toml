@@ -31,3 +31,30 @@ iced_runtime = { git = "https://github.com/iced-rs/iced", rev = "10e9b995eb5af74
 # Backtraces keep file and line. For a debugger, `CARGO_PROFILE_DEV_DEBUG=full` brings variables back.
 [profile.dev]
 debug = "line-tables-only"
+
+# A web page while editing. wasm-bindgen's time grows with the number of functions, and optimized
+# dependencies have less than half as many.
+[profile.web-dev]
+inherits = "dev"
+debug = false
+
+[profile.web-dev.package."*"]
+opt-level = 1
+
+# A web page as shipped.
+[profile.web]
+inherits = "release"
+opt-level = "z"
+lto = true
+codegen-units = 1
+
+# Highlighting a file takes 1.7 times as long when these are built for size.
+[profile.web.package]
+fancy-regex = { opt-level = 3 }
+matcha-core = { opt-level = 3 }
+memchr = { opt-level = 3 }
+regex-automata = { opt-level = 3 }
+ropey = { opt-level = 3 }
+syntect = { opt-level = 3 }
+tree-sitter = { opt-level = 3 }
+tree-sitter-rust = { opt-level = 3 }

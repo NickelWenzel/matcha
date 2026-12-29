@@ -202,7 +202,7 @@ rust-analyzer over stdio:
 
 ```bash
 cargo run -p matcha-iced --features lsp --example lsp
-cd crates/matcha-iced && trunk serve --release --example lsp --features lsp
+cd crates/matcha-iced && trunk serve --example lsp --features lsp
 cargo run -p matcha-iced --features lsp,tree-sitter --example scratch
 ```
 
