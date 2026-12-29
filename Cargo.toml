@@ -27,3 +27,7 @@ iced = { git = "https://github.com/iced-rs/iced", rev = "10e9b995eb5af74dbac08ed
 iced_renderer = { git = "https://github.com/iced-rs/iced", rev = "10e9b995eb5af74dbac08ed62b01971fe7e495b2" }
 iced_tiny_skia = { git = "https://github.com/iced-rs/iced", rev = "10e9b995eb5af74dbac08ed62b01971fe7e495b2" }
 iced_runtime = { git = "https://github.com/iced-rs/iced", rev = "10e9b995eb5af74dbac08ed62b01971fe7e495b2" }
+
+# Backtraces keep file and line. For a debugger, `CARGO_PROFILE_DEV_DEBUG=full` brings variables back.
+[profile.dev]
+debug = "line-tables-only"
