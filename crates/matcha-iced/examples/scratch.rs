@@ -326,14 +326,17 @@ impl App {
     /// The editor every mode shares. It sets no completion, hover or signature provider:
     /// those requests go to the language server.
     fn editor(text: &str, grammar: impl Into<Grammar>) -> CodeEditor {
-        CodeEditor::new(text)
+        let editor = CodeEditor::new(text)
             .language(grammar)
             .line_comment(Some("//"))
             // Rust: `"` strings; char literals off (`'` is also a lifetime marker),
             // so brackets inside a string like `"{:?}"` are not matched/coloured.
             .bracket_lexing(vec![b'"'], None)
             .rename(true)
-            .inlay_hints(true)
+            .inlay_hints(true);
+        #[cfg(feature = "minimap")]
+        let editor = editor.minimap(true);
+        editor
     }
 
     /// `now` is the instant iced stamps on the message (the app runs through

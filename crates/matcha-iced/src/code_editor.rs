@@ -293,6 +293,10 @@ pub struct CodeEditor {
     /// Whether spaces and tabs are drawn as `·` and `→` marks.
     show_whitespace: bool,
     keymap: Keymap,
+    #[cfg(feature = "minimap")]
+    show_minimap: bool,
+    /// The map's current width, which the floating bars keep clear of.
+    minimap_width: f32,
     style: Box<StyleFn<'static>>,
     /// Mints the ticket every async request carries. Per editor, so two
     /// requests at one revision still differ.
@@ -448,6 +452,9 @@ impl CodeEditor {
             rename: None,
             show_whitespace: false,
             keymap: Keymap::new(),
+            #[cfg(feature = "minimap")]
+            show_minimap: false,
+            minimap_width: 0.0,
             style: Box::new(Style::from_theme),
             tickets: ticket::Counter::new(),
             awaiting: Awaiting::default(),
@@ -542,6 +549,14 @@ impl CodeEditor {
     #[must_use]
     pub fn show_whitespace(mut self, show: bool) -> Self {
         self.set_show_whitespace(show);
+        self
+    }
+
+    /// Show a map of the document left of the scrollbar. Default off.
+    #[cfg(feature = "minimap")]
+    #[must_use]
+    pub fn minimap(mut self, show: bool) -> Self {
+        self.set_minimap(show);
         self
     }
 
@@ -865,6 +880,12 @@ impl CodeEditor {
         self.show_whitespace = show;
     }
 
+    /// Show or hide the [`minimap`](CodeEditor::minimap) at runtime.
+    #[cfg(feature = "minimap")]
+    pub fn set_minimap(&mut self, show: bool) {
+        self.show_minimap = show;
+    }
+
     /// Replace the [`keymap`](CodeEditor::keymap) at runtime.
     pub fn set_keymap(&mut self, keymap: Keymap) {
         self.keymap = keymap;
@@ -1002,6 +1023,10 @@ impl CodeEditor {
                 if left_window {
                     self.wait_inlays(INLAY_SCROLL_DELAY, Some(INLAY_SCROLL_CAP));
                 }
+                Task::none()
+            }
+            Event::Editor(Action::MinimapResized(width)) => {
+                self.minimap_width = width;
                 Task::none()
             }
             // Escape with the bar open closes the BAR and keeps the selections
@@ -1407,20 +1432,22 @@ impl CodeEditor {
             .font(self.font)
             .text_size(self.text_size)
             .id(self.id.clone());
+        #[cfg(feature = "minimap")]
+        let editor = editor.minimap(self.show_minimap);
         let bar = match &self.rename {
             Some(rename) => Some(rename_bar(rename, &*self.style)),
             None => self.find_open.then(|| self.find_bar()),
         };
         match bar {
             // Float the bar over the editor, top-right (where mainstream
-            // editors place it). The right padding clears the scrollbar lane so
-            // the bar never sits over it; the overlay is transparent except the
+            // editors place it). The right padding clears the scrollbar lane
+            // and the minimap; the overlay is transparent except the
             // bar, so clicks pass through.
             Some(bar) => {
                 let overlay = container(bar)
                     .width(Length::Fill)
                     .align_x(Horizontal::Right)
-                    .padding(iced::Padding::new(8.0).right(8.0 + crate::SCROLLBAR_WIDTH));
+                    .padding(iced::Padding::new(8.0).right(8.0 + crate::SCROLLBAR_WIDTH + self.minimap_width));
                 stack([editor.into(), overlay.into()]).into()
             }
             None => editor.into(),
@@ -1794,7 +1821,8 @@ impl CodeEditor {
             | Action::Wake(_)
             | Action::InlayHover { .. }
             | Action::InlayJump { .. }
-            | Action::InlayInsert { .. } => {}
+            | Action::InlayInsert { .. }
+            | Action::MinimapResized(_) => {}
         }
         self.after_edit(comp_event);
         // Dirty only on an actual text change — a bare caret move / selection must
@@ -2478,9 +2506,16 @@ mod style_tests {
 
     use super::*;
 
+    const WIDTH: u32 = 700;
+
     /// How many pixels of `ed`, drawn under `theme`, are exactly `color`.
     fn pixels(ed: &CodeEditor, theme: &Theme, color: Color) -> usize {
-        let (w, h) = (700, 300);
+        columns(ed, theme, color).len()
+    }
+
+    /// The x of every pixel of `ed`, drawn under `theme`, that is exactly `color`.
+    fn columns(ed: &CodeEditor, theme: &Theme, color: Color) -> Vec<u32> {
+        let (w, h) = (WIDTH, 300);
         let mut renderer = iced_renderer::fallback::Renderer::Secondary(iced_tiny_skia::Renderer::new(renderer::Settings::default()));
         let mut ui: UserInterface<'_, Event, Theme, iced::Renderer> =
             UserInterface::build(ed.view(), Size::new(w as f32, h as f32), Cache::new(), &mut renderer);
@@ -2493,7 +2528,8 @@ mod style_tests {
         let viewport =
             Viewport::with_physical_size(Size::new(w, h), renderer::Scale { window: 1.0, application: 1.0 });
         let rgba = iced_tiny_skia::window::compositor::screenshot(skia, &viewport, Color::BLACK);
-        rgba.chunks(4).filter(|px| *px == color.into_rgba8()).count()
+        let shown = rgba.chunks(4).zip(0u32..).filter(|(px, _)| *px == color.into_rgba8());
+        shown.map(|(_, at)| at % w).collect()
     }
 
     const POPUP: Color = Color::from_rgb8(0xFF, 0x00, 0xFF);
@@ -2520,6 +2556,16 @@ mod style_tests {
 
         ed.find_open = true;
         assert!(pixels(&ed, &Theme::Dark, BAR) > 100);
+    }
+
+    #[test]
+    fn the_find_bar_keeps_clear_of_the_minimap() {
+        let mut ed = CodeEditor::new("x\n").style(garish);
+        ed.find_open = true;
+        let right = |ed: &CodeEditor| columns(ed, &Theme::Dark, BAR).into_iter().max().expect("the bar shows");
+        let before = right(&ed);
+        let _ = ed.update(Event::Editor(Action::MinimapResized(90.0)), Instant::now());
+        assert_eq!(right(&ed), before - 90);
     }
 
     #[test]

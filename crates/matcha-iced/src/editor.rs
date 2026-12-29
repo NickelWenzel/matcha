@@ -31,6 +31,8 @@ use iced::time::{Duration, Instant};
 use iced::{border, window, Color, Element, Event, Font, Length, Pixels, Point, Rectangle, Shadow, Size, Vector};
 
 use std::cell::Ref;
+#[cfg(feature = "minimap")]
+use std::cell::RefCell;
 use std::ops::Range;
 
 use matcha_core::{
@@ -43,6 +45,7 @@ use matcha_core::row_layout::{self, Edge, Rows};
 
 use crate::geo::{Geo, ScrollAnchor, CHIP_PILL_RADIUS, TEXT_PAD};
 use crate::keymap::Keymap;
+use crate::minimap::{self, Minimap};
 use crate::popup;
 use crate::style::{self, alpha, Style, StyleFn};
 
@@ -293,6 +296,10 @@ pub enum Action {
     /// ever runs for what is on screen (see `update`). Not an edit: it never
     /// moves a caret or touches history.
     ViewportChanged(Range<u32>),
+    /// The minimap now takes this many logical pixels, 0 when it is hidden. It
+    /// ends where the scrollbar starts; an app floating something over the top
+    /// right corner keeps clear of both. Not an edit.
+    MinimapResized(f32),
     /// Move the completion popup's selection up / down. Published (and the
     /// key captured) only while the popup is open; the app drives the controller.
     PopupUp,
@@ -416,6 +423,7 @@ impl Action {
                 | Action::Collapse
                 | Action::SelectAll
                 | Action::ViewportChanged(_)
+                | Action::MinimapResized(_)
                 | Action::PopupUp
                 | Action::PopupDown
                 | Action::PopupAccept
@@ -534,6 +542,12 @@ struct State {
     /// fires only when the visible range actually moves. `MAX..MAX` until the
     /// first report.
     last_reported_viewport: Range<u32>,
+    /// The width last published through `Action::MinimapResized`.
+    last_reported_minimap: f32,
+    /// Physical pixels per logical one.
+    scale: f32,
+    #[cfg(feature = "minimap")]
+    minimap_tiles: RefCell<minimap::tiles::Tiles>,
     /// The previous left-button click, for double/triple-click detection (iced
     /// `mouse::Click` — consecutive within 6 px and 300 ms).
     last_click: Option<mouse::Click>,
@@ -619,6 +633,10 @@ impl Default for State {
             scrollbar_grab: None,
             hscrollbar_grab: None,
             last_reported_viewport: u32::MAX..u32::MAX,
+            last_reported_minimap: 0.0,
+            scale: 1.0,
+            #[cfg(feature = "minimap")]
+            minimap_tiles: RefCell::default(),
             last_click: None,
             metrics: Metrics { advance: DEFAULT_SIZE * 0.6, line_height: default_line_height(DEFAULT_SIZE), size: DEFAULT_SIZE },
             measured_font: None,
@@ -723,6 +741,7 @@ pub struct Editor<'a, Message> {
     wake: Option<Wake>,
     /// Whether spaces and tabs are drawn as faded `·` and `→` marks.
     show_whitespace: bool,
+    minimap: bool,
     keymap: Option<&'a Keymap>,
     style: Box<StyleFn<'a>>,
     font: Font,
@@ -746,6 +765,7 @@ impl<'a, Message> Editor<'a, Message> {
             hover_pending: None,
             wake: None,
             show_whitespace: false,
+            minimap: false,
             keymap: None,
             style: Box::new(Style::from_theme),
             font: crate::DEFAULT_FONT,
@@ -768,6 +788,14 @@ impl<'a, Message> Editor<'a, Message> {
     #[must_use]
     pub fn snippet_active(mut self, active: bool) -> Self {
         self.snippet_active = active;
+        self
+    }
+
+    /// Show a map of the document left of the scrollbar (default: off).
+    #[cfg(feature = "minimap")]
+    #[must_use]
+    pub fn minimap(mut self, show: bool) -> Self {
+        self.minimap = show;
         self
     }
 
@@ -1084,6 +1112,39 @@ impl<'a, Message> Editor<'a, Message> {
             * advance
     }
 
+    /// This pass's minimap, or `None` when it is off or has no room.
+    fn minimap_layout(&self, state: &State, bounds: Rectangle) -> Option<Minimap> {
+        if !self.minimap {
+            return None;
+        }
+        let Metrics { advance, line_height, .. } = state.metrics;
+        let top = state.scroll.rows(line_height);
+        let right = code_area_right(bounds, self.scrollbar(bounds, line_height, top).as_ref());
+        Minimap::new(
+            Rectangle { width: right - bounds.x, ..bounds },
+            self.code_area_width(bounds, advance, line_height, top),
+            advance,
+            state.scale,
+            minimap::Scroll {
+                top,
+                viewport: f64::from(bounds.height) / f64::from(line_height),
+                total: self.fold_map().display_row_count(),
+            },
+        )
+    }
+
+    /// `bounds` without the minimap's width: what the horizontal math measures.
+    fn code_bounds(&self, state: &State, bounds: Rectangle) -> Rectangle {
+        let map = self.minimap_layout(state, bounds).map_or(0.0, |map| map.bounds.width);
+        Rectangle { width: bounds.width - map, ..bounds }
+    }
+
+    /// Whether `pos` is on the minimap itself, not on a hover card over it.
+    fn on_minimap(&self, state: &State, rows: &Rows<'_>, bounds: Rectangle, pos: Point) -> bool {
+        self.minimap_layout(state, bounds).is_some_and(|map| map.bounds.contains(pos))
+            && !self.open_card(state, rows, &self.geo(state, bounds)).is_some_and(|(_, l)| l.rect.contains(pos))
+    }
+
     /// The code-area width (between the gutter and the vertical scrollbar) for a
     /// given viewport — the horizontal viewport that `scroll_x` scrolls within.
     fn code_area_width(&self, bounds: Rectangle, advance: f32, line_h: f32, scroll_rows: f64) -> f32 {
@@ -1352,6 +1413,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
             focus: state.focus,
             metrics: state.metrics,
             measured_font: state.measured_font,
+            scale: state.scale,
             modifiers: state.modifiers,
             doc: Some(doc),
             autoscroll: true,
@@ -1378,11 +1440,17 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
     fn layout(
         &mut self,
         tree: &mut widget::Tree,
-        _renderer: &iced::Renderer,
+        renderer: &iced::Renderer,
         limits: &layout::Limits,
     ) {
+        use iced::advanced::Renderer as _;
         let size = limits.bounds();
         let state = tree.state.downcast_mut::<State>();
+        // iced_tiny_skia doesn't know its scale; the window events in `update`
+        // cover it.
+        if let Some(scale) = renderer.scale() {
+            state.scale = scale.total();
+        }
         self.ensure_metrics(state);
         let rows = self.doc.rows();
         let (advance, line_h) = (state.metrics.advance, state.metrics.line_height);
@@ -1446,7 +1514,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
                 // col+2] inside the code area, minimally; a band wider than
                 // the viewport is the reveal_fit no-op case.
                 let cell = p.x.cells();
-                let code_w = self.code_area_width(vp, advance, line_h, state.scroll.rows(line_h));
+                let code_w = self.code_area_width(self.code_bounds(state, vp), advance, line_h, state.scroll.rows(line_h));
                 state.scroll_x = reveal_fit(
                     f64::from(state.scroll_x),
                     f64::from((cell - 1.0).max(0.0) * advance),
@@ -1463,8 +1531,9 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
             state.scroll.rows(line_h).min(self.max_scroll_rows(size.height, line_h)),
             line_h,
         );
+        let code = self.code_bounds(state, vp);
         state.scroll_x =
-            state.scroll_x.clamp(0.0, self.max_scroll_x(&rows, vp, advance, line_h, state.scroll.rows(line_h)));
+            state.scroll_x.clamp(0.0, self.max_scroll_x(&rows, code, advance, line_h, state.scroll.rows(line_h)));
         tree.size = size;
     }
 
@@ -1500,7 +1569,8 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
         // right edge to the scrollbar's left edge (or the widget edge when there
         // is no scrollbar).
         let sb = self.scrollbar(bounds, line_h, state.scroll.rows(line_h));
-        let content_right = code_area_right(bounds, sb.as_ref());
+        let map = self.minimap_layout(state, bounds);
+        let content_right = map.map_or_else(|| code_area_right(bounds, sb.as_ref()), |map| map.bounds.x);
         let code_left = geo.code_left();
         let code_clip = Rectangle {
             x: code_left,
@@ -1964,6 +2034,11 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
         // Close the horizontally-scrolled code-area clip layer.
         renderer.end_layer();
 
+        #[cfg(feature = "minimap")]
+        if let Some(map) = &map {
+            state.minimap_tiles.borrow_mut().draw(renderer, map, self.doc, style.text);
+        }
+
         // Overlays (scrollbars + completion popup) ride their OWN layer, pushed
         // *after* the content layer. wgpu renders layers in push order, so a base-
         // layer overlay would sit UNDER the content where they overlap (the
@@ -2069,7 +2144,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
         // Horizontal scrollbar thumb (bottom edge, only on horizontal overflow) —
         // the same translucent thumb as the vertical bar, no overview markers. Its
         // track stops at the vertical bar, so the two meet at the corner cleanly.
-        if let Some(hb) = self.hscrollbar(&rows, bounds, advance, line_h, scroll_x, state.scroll.rows(line_h)) {
+        if let Some(hb) = self.hscrollbar(&rows, self.code_bounds(state, bounds), advance, line_h, scroll_x, state.scroll.rows(line_h)) {
             let thumb = if state.hscrollbar_grab.is_some() { style.scrollbar.thumb_active } else { style.scrollbar.thumb };
             fill(renderer, Rectangle { x: hb.thumb_x, y: hb.y, width: hb.thumb_w, height: SCROLLBAR_WIDTH }, thumb);
         }
@@ -2134,6 +2209,11 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
             state.last_reported_viewport = visible.clone();
             shell.publish((self.on_action)(Action::ViewportChanged(visible)));
         }
+        let map_width = self.minimap_layout(state, bounds).map_or(0.0, |map| map.bounds.width);
+        if map_width != state.last_reported_minimap {
+            state.last_reported_minimap = map_width;
+            shell.publish((self.on_action)(Action::MinimapResized(map_width)));
+        }
 
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
@@ -2162,6 +2242,10 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
                         return;
                     }
                 }
+                if self.on_minimap(state, &rows, bounds, pos) {
+                    shell.capture_event();
+                    return;
+                }
                 // A press in the scrollbar band drives the scrollbar, never a
                 // caret: on the thumb it starts a drag from the grab point; on
                 // the bare track it jumps the thumb to center on the click and
@@ -2183,7 +2267,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
                 }
                 // Same for the bottom horizontal bar (checked after the vertical
                 // one, which owns the corner).
-                if let Some(hb) = self.hscrollbar(&rows, bounds, advance, line_h, state.scroll_x, state.scroll.rows(line_h)) {
+                if let Some(hb) = self.hscrollbar(&rows, self.code_bounds(state, bounds), advance, line_h, state.scroll_x, state.scroll.rows(line_h)) {
                     if hb.contains_y(pos.y) {
                         let grab = if hb.thumb_contains_x(pos.x) {
                             pos.x - hb.thumb_x
@@ -2373,7 +2457,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
                 } else if let Some(grab) = state.hscrollbar_grab {
                     // Bottom-bar thumb drag — the X-axis mirror of the above.
                     if let (Some(hb), Some(pos)) = (
-                        self.hscrollbar(&rows, bounds, advance, line_h, state.scroll_x, state.scroll.rows(line_h)),
+                        self.hscrollbar(&rows, self.code_bounds(state, bounds), advance, line_h, state.scroll_x, state.scroll.rows(line_h)),
                         cursor.position(),
                     ) {
                         state.scroll_x = hb.scroll_for_thumb_left(pos.x - grab);
@@ -2396,7 +2480,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
                     }));
                     shell.capture_event();
                 } else if let Some(pos) =
-                    cursor.position_over(bounds).filter(|p| !geo.in_gutter(p.x))
+                    cursor.position_over(bounds).filter(|p| !geo.in_gutter(p.x) && !self.on_minimap(state, &rows, bounds, *p))
                 {
                     // A plain move (no drag) over the CODE AREA: drive the hover
                     // idle timer. Restricted to the code area so a move over
@@ -2441,7 +2525,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
                         shell.request_redraw();
                     }
                 } else {
-                    // Pointer over the gutter or off the widget — cancel any
+                    // Pointer over the gutter or the minimap, or off the widget — cancel any
                     // pending / open hover.
                     state.hover_pos = None;
                     state.hover_at = None;
@@ -2514,7 +2598,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
                 // Predominant-axis lock: the larger-magnitude delta wins, so a
                 // trackpad flick doesn't drift diagonally.
                 if dx.abs() > dy.abs() {
-                    let max_x = self.max_scroll_x(&rows, bounds, advance, line_h, state.scroll.rows(line_h));
+                    let max_x = self.max_scroll_x(&rows, self.code_bounds(state, bounds), advance, line_h, state.scroll.rows(line_h));
                     state.scroll_x = (state.scroll_x - dx).clamp(0.0, max_x);
                 } else {
                     // Row-space wheel step: shift by dy/line_h rows, then
@@ -2770,6 +2854,11 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
                     }
                 }
             }
+            Event::Window(
+                window::Event::Opened { scale_factor, .. } | window::Event::Rescaled(scale_factor),
+            ) => {
+                state.scale = *scale_factor;
+            }
             Event::Window(window::Event::Unfocused) => {
                 state.drag = None;
                 state.column_drag_anchor = None;
@@ -2860,12 +2949,15 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
         if state.scrollbar_grab.is_some() || state.hscrollbar_grab.is_some() {
             return mouse::Interaction::default();
         }
+        let rows = self.doc.rows();
+        if cursor.position_over(bounds).is_some_and(|p| self.on_minimap(state, &rows, bounds, p)) {
+            return mouse::Interaction::default();
+        }
         if state.inlay_link.is_some() {
             return mouse::Interaction::Pointer;
         }
         let line_h = state.metrics.line_height;
         let geo = self.geo(state, bounds);
-        let rows = self.doc.rows();
         // Ctrl held over a collapsible → the finger cursor (Ctrl+Click folds it).
         if SHOW_CTRL_COLLAPSE_AFFORDANCE && state.modifiers.command() {
             if let Some(p) = cursor.position_over(bounds).filter(|p| !geo.in_gutter(p.x)) {
@@ -2905,7 +2997,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
                 if !geo.in_gutter(p.x)
                     && !self.scrollbar(bounds, line_h, state.scroll.rows(line_h)).is_some_and(|sb| sb.contains_x(p.x))
                     && !self
-                        .hscrollbar(&rows, bounds, advance, line_h, state.scroll_x, state.scroll.rows(line_h))
+                        .hscrollbar(&rows, self.code_bounds(state, bounds), advance, line_h, state.scroll_x, state.scroll.rows(line_h))
                         .is_some_and(|hb| hb.contains_y(p.y)) =>
             {
                 mouse::Interaction::Text
@@ -5900,6 +5992,40 @@ mod tests {
         assert_eq!(key_actions(&unbound, &[ctrl("k"), u.clone()]), [Action::RemoveNewestCaret]);
         let bound = Keymap::new().bind(k(), Action::Undo);
         assert_eq!(key_actions(&bound, &[ctrl("k"), u]), [Action::Undo, Action::RemoveNewestCaret]);
+    }
+
+    /// The map takes its width from the text, reports it once, and swallows
+    /// clicks instead of placing a caret under itself.
+    #[cfg(feature = "minimap")]
+    #[test]
+    fn the_minimap_narrows_the_text_and_takes_its_own_clicks() {
+        let doc = Document::new(&"a line that is far too long to fit beside the map in a small window\n".repeat(100)).expect("doc fits");
+        let mut r = headless_renderer();
+        let st = State::default();
+        let bounds = Rectangle { x: 0.0, y: 0.0, width: 500.0, height: 320.0 };
+        let (without, with) = (Editor::new(&doc, |a: Action| a), Editor::new(&doc, |a: Action| a).minimap(true));
+        assert_eq!(without.code_bounds(&st, bounds), bounds);
+        let map = with.minimap_layout(&st, bounds).expect("a map fits").bounds;
+        assert_eq!(map.x + map.width, 500.0 - SCROLLBAR_WIDTH, "the map ends at the scrollbar");
+        let max = |ed: &Editor<'_, Action>| ed.max_scroll_x(&doc.rows(), ed.code_bounds(&st, bounds), 8.0, 20.0, 0.0);
+        assert_eq!(max(&with) - max(&without), map.width, "text under the map can be scrolled into view");
+
+        let press = [iced::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))];
+        let on_map = Point::new(map.x + 5.0, 50.0);
+        let cache = iced_runtime::user_interface::Cache::new();
+        let first = pump_editor(with, cache, &mut r, on_map, &press);
+        let width = first.actions.iter().find_map(|a| match a {
+            Action::MinimapResized(width) => Some(*width),
+            _ => None,
+        });
+        assert!(width.is_some_and(|w| w > 20.0), "{:?}", first.actions);
+        assert!(!first.actions.iter().any(|a| matches!(a, Action::PlaceCaret(_) | Action::DragSelect { .. })));
+        assert_eq!(first.interaction, mouse::Interaction::None);
+        let again = pump_editor(Editor::new(&doc, |a| a).minimap(true), first.cache, &mut r, on_map, &press);
+        assert_eq!(again.actions, [], "an unchanged width is not reported again");
+        let hidden = pump_editor(Editor::new(&doc, |a| a), again.cache, &mut r, on_map, &press);
+        assert!(hidden.actions.contains(&Action::MinimapResized(0.0)));
+        assert!(hidden.actions.iter().any(|a| matches!(a, Action::PlaceCaret(_) | Action::DragSelect { .. })));
     }
 
     /// Rendering a different document in the same tree position starts the

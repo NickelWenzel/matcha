@@ -57,6 +57,7 @@
 //! | `tree-sitter` | off | `matcha_core::TreeSitterDef` (grammar crate + highlights query) | the parse runs on the UI thread, a budgeted slice per frame |
 //! | `lsp` | off | | `matcha_iced::lsp`, the language-server client |
 //! | `lsp-websocket` | off | | `lsp`, plus the client's WebSocket transport |
+//! | `minimap` | off | | `CodeEditor::minimap`, through iced's image support |
 //!
 //! ```no_run
 //! # #[cfg(feature = "syntect")]
@@ -101,6 +102,7 @@ mod geo;
 mod highlight_pool;
 pub mod keymap;
 pub mod metrics;
+mod minimap;
 pub mod popup;
 pub mod style;
 
