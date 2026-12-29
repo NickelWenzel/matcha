@@ -86,8 +86,11 @@ pub struct Document {
     find: FindState,
     /// The language's line-comment prefix (e.g. `//`), injected by the app
     /// like the grammar — the core ships no language knowledge. `None`
-    /// makes the comment verbs no-ops.
+    /// leaves the comment verbs to `default_line_comment`.
     line_comment: Option<String>,
+    /// What the comment verbs use without a `line_comment`. Kept apart because
+    /// bracket matching must not see it.
+    default_line_comment: Option<String>,
     /// String / char-literal delimiters for comment/string-aware bracket matching
     /// (opt-in per language, via [`Document::set_bracket_lexing`]). With the line
     /// comment they form the [`BracketConfig`](crate::BracketConfig); all empty ⇒
@@ -335,6 +338,7 @@ impl Document {
             folds: FoldSet::new(),
             find: FindState::new(),
             line_comment: None,
+            default_line_comment: None,
             bracket_string_delims: Vec::new(),
             bracket_char_delim: None,
             expand_stack: Vec::new(),
@@ -394,13 +398,29 @@ impl Document {
     }
 
     /// Inject the language's line-comment prefix (e.g. `"//"`) — app-supplied
-    /// configuration, like [`Document::set_syntax`]; `None` disables
-    /// the comment verbs.
+    /// configuration, like [`Document::set_syntax`]; `None` leaves
+    /// the comment verbs to the
+    /// [default](Document::set_default_line_comment).
     pub fn set_line_comment(&mut self, prefix: Option<&str>) {
         self.line_comment = prefix.map(str::to_owned);
         // The line comment feeds comment-aware bracket matching too, so brackets
         // inside `// …` stop being matched/colored/folded — rebuild once.
         self.rebuild_brackets();
+    }
+
+    /// Set the prefix the comment verbs use while
+    /// [`set_line_comment`](Document::set_line_comment) has set none. Unlike
+    /// that one it leaves bracket matching alone, so it is safe to guess: with
+    /// no string delimiters configured, a `//` prefix would hide the closing
+    /// bracket of `get("http://x")`. `None` (the initial value) disables the
+    /// comment verbs when no prefix is set either.
+    pub fn set_default_line_comment(&mut self, prefix: Option<&str>) {
+        self.default_line_comment = prefix.map(str::to_owned);
+    }
+
+    /// The prefix the comment verbs insert and strip.
+    pub(crate) fn comment_prefix(&self) -> Option<&str> {
+        self.line_comment.as_deref().or(self.default_line_comment.as_deref())
     }
 
     /// Configure comment/string-aware bracket matching: `string_delims` (e.g.
