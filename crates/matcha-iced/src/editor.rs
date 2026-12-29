@@ -1377,7 +1377,7 @@ fn code_area_right(bounds: Rectangle, vscrollbar: Option<&Scrollbar>) -> f32 {
 /// are binary searches. A selection straddling the window (e.g. Ctrl+A) is
 /// included. Excluded selections lie entirely before or after the range and
 /// draw nothing, so the slice is exactly the drawing set.
-fn visible_selection_span(sels: &[matcha_core::Selection], vis_start: u32, vis_end: u32) -> core::ops::Range<usize> {
+pub(crate) fn visible_selection_span(sels: &[matcha_core::Selection], vis_start: u32, vis_end: u32) -> core::ops::Range<usize> {
     let lo = sels.partition_point(|s| s.end() < vis_start);
     let hi = sels.partition_point(|s| s.start() <= vis_end);
     lo..hi
@@ -2050,7 +2050,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
 
         #[cfg(feature = "minimap")]
         if let Some(map) = &map {
-            state.minimap_tiles.borrow_mut().draw(renderer, map, self.doc, style.text);
+            state.minimap_tiles.borrow_mut().draw(renderer, map, self.doc, &style);
         }
 
         // Overlays (scrollbars + completion popup) ride their OWN layer, pushed
