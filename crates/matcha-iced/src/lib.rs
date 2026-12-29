@@ -94,6 +94,7 @@
 
 mod clipboard;
 pub mod code_editor;
+mod comment_marker;
 pub mod editor;
 mod geo;
 #[cfg(feature = "syntect")]

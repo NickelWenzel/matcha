@@ -51,6 +51,7 @@ use matcha_core::{
 };
 
 use crate::editor::{Action, Editor, Wake};
+use crate::comment_marker;
 use crate::keymap::Keymap;
 use crate::style::{self, Style, StyleFn};
 #[cfg(feature = "syntect")]
@@ -201,6 +202,9 @@ pub struct CodeEditor {
     /// Whether a grammar has been attached — marks whether there is a highlight
     /// cache to pump.
     has_syntax: bool,
+    /// Whether the host called [`line_comment`](CodeEditor::line_comment), which
+    /// a grammar's own marker then leaves alone.
+    line_comment_set: bool,
     /// The editor's widget id (focus addressing).
     id: widget::Id,
     /// Rendering policy.
@@ -405,6 +409,7 @@ impl CodeEditor {
             viewport: 0..0,
             theme: crate::matcha_dark_theme(),
             has_syntax: false,
+            line_comment_set: false,
             id: widget::Id::new(DEFAULT_ID),
             font: crate::DEFAULT_FONT,
             text_size: 14.0,
@@ -467,8 +472,7 @@ impl CodeEditor {
     /// frames, through [`subscription`](CodeEditor::subscription).
     #[must_use]
     pub fn language(mut self, grammar: impl Into<Grammar>) -> Self {
-        self.doc.set_syntax(grammar, self.theme.clone());
-        self.has_syntax = true;
+        self.attach_grammar(grammar.into());
         self.seed_highlight();
         self
     }
@@ -558,13 +562,21 @@ impl CodeEditor {
         self
     }
 
-    /// Set the line-comment marker used by the comment actions (e.g. `Some("//")`);
-    /// `None` (the default) disables them. It also drives comment-aware
-    /// bracket matching, so brackets inside `// …` stop being matched / coloured /
-    /// folded. Language config, like the grammar — the core ships none.
+    /// Set the line-comment marker used by the comment actions (e.g. `Some("//")`),
+    /// or turn them off with `None`. Without this call they use the marker of the
+    /// [`language`](CodeEditor::language), if its grammar names a common one. The
+    /// marker set here stays when [`load`](CodeEditor::load) switches languages.
+    ///
+    /// Setting it also makes bracket matching skip comments, so brackets inside
+    /// `// …` stop being matched / coloured / folded. The language's own marker
+    /// doesn't do that. Pair it with
+    /// [`bracket_lexing`](CodeEditor::bracket_lexing), or a `//` inside a string
+    /// counts as a comment too.
     #[must_use]
     pub fn line_comment(mut self, marker: Option<&str>) -> Self {
         self.doc.set_line_comment(marker);
+        self.doc.set_default_line_comment(None);
+        self.line_comment_set = true;
         self
     }
 
@@ -690,8 +702,7 @@ impl CodeEditor {
         self.inlays.window = None;
         self.wait_inlays(Duration::ZERO, None);
         if let Some(g) = grammar {
-            self.doc.set_syntax(g, self.theme.clone());
-            self.has_syntax = true;
+            self.attach_grammar(g);
         }
         // Re-seed: the document may have grown/shrunk, a grammar swap left the
         // cache all-dirty, and a new grammar needs a fresh pool engine (fixing the
@@ -1630,6 +1641,15 @@ impl CodeEditor {
         }
     }
 
+    fn attach_grammar(&mut self, grammar: Grammar) {
+        if !self.line_comment_set {
+            let marker = grammar.name().and_then(comment_marker::for_language);
+            self.doc.set_default_line_comment(marker);
+        }
+        self.doc.set_syntax(grammar, self.theme.clone());
+        self.has_syntax = true;
+    }
+
     /// Push the live query text + its options into the document — the ONE place a
     /// [`FindQuery`] is built. Every input that changes what matches (the text
     /// and each option toggle) routes here, so the bar's controls cannot disagree
@@ -2524,6 +2544,49 @@ mod tests {
     // the highlight cache without pulling the example's Rust grammar into the lib.
     #[cfg(feature = "syntect")]
     const GRAMMAR: &str = "%YAML 1.2\n---\nname: T\nscope: source.t\ncontexts:\n  main:\n    - match: '\\w+'\n      scope: keyword.t\n";
+
+    /// The text after the comment action ran on `x`.
+    #[cfg(any(feature = "syntect", feature = "tree-sitter"))]
+    fn commented(mut ed: CodeEditor) -> String {
+        ed.apply(Action::Comment);
+        ed.document().text().into_owned()
+    }
+
+    #[cfg(feature = "syntect")]
+    fn named(name: &str) -> SyntaxDef {
+        SyntaxDef::from_sublime_syntax(&GRAMMAR.replace("name: T", &format!("name: {name}"))).expect("grammar parses")
+    }
+
+    #[cfg(feature = "syntect")]
+    #[test]
+    fn commenting_uses_the_languages_marker_unless_the_host_set_one() {
+        assert_eq!(commented(CodeEditor::new("x")), "x", "no language, no marker");
+        assert_eq!(commented(CodeEditor::new("x").language(named("Python"))), "# x");
+        assert_eq!(commented(CodeEditor::new("x").language(named("HTML"))), "x");
+        let set = |marker| [
+            CodeEditor::new("x").line_comment(marker).language(named("Python")),
+            CodeEditor::new("x").language(named("Python")).line_comment(marker),
+        ];
+        assert_eq!(set(Some("//")).map(commented), ["// x", "// x"]);
+        assert_eq!(set(None).map(commented), ["x", "x"], "None turns commenting off");
+    }
+
+    #[cfg(feature = "syntect")]
+    #[test]
+    fn loading_another_language_switches_the_marker() {
+        let mut ed = CodeEditor::new("x").language(named("Python"));
+        ed.load("x", Some(named("SQL").into()));
+        assert_eq!(commented(ed), "-- x");
+        let mut ed = CodeEditor::new("x").language(named("Python"));
+        ed.load("x", Some(named("HTML").into()));
+        assert_eq!(commented(ed), "x", "the old language's marker is gone");
+    }
+
+    #[cfg(feature = "tree-sitter")]
+    #[test]
+    fn a_tree_sitter_grammar_names_its_marker_too() {
+        assert_eq!(commented(CodeEditor::new("x").language(rust_tree_sitter())), "// x");
+    }
 
     /// The cold-load fix, as a fails-first regression: attaching a grammar
     /// tokenizes the visible document *at construction*, so the first paint is
