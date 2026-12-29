@@ -131,6 +131,11 @@ loads) and override defaults with `.theme(..)`, `.find(..)`,
 `.completions(..)`, `.hover(..)`, and `.signature(..)`. For full control, use
 the low-level `Editor` widget.
 
+Ctrl+/ toggles line comments, Ctrl+K Ctrl+C adds them and Ctrl+K Ctrl+U removes
+them. The marker comes from the grammar's language name (`//` for Rust, `#` for
+Python). For a language the editor doesn't know, or to use another marker, call
+`.line_comment(Some(".."))`.
+
 You **must** register the bundled font with
 `iced::application(..).fonts([matcha_iced::CODICON_FONT])`. Without it, the fold
 chevrons and find-bar icons don't render.
