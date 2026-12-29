@@ -86,7 +86,7 @@ pub struct Document {
     find: FindState,
     /// The language's line-comment prefix (e.g. `//`), injected by the app
     /// like the grammar — the core ships no language knowledge. `None`
-    /// makes [`Document::toggle_line_comment`] a no-op.
+    /// makes the comment verbs no-ops.
     line_comment: Option<String>,
     /// String / char-literal delimiters for comment/string-aware bracket matching
     /// (opt-in per language, via [`Document::set_bracket_lexing`]). With the line
@@ -395,7 +395,7 @@ impl Document {
 
     /// Inject the language's line-comment prefix (e.g. `"//"`) — app-supplied
     /// configuration, like [`Document::set_syntax`]; `None` disables
-    /// toggle-comment.
+    /// the comment verbs.
     pub fn set_line_comment(&mut self, prefix: Option<&str>) {
         self.line_comment = prefix.map(str::to_owned);
         // The line comment feeds comment-aware bracket matching too, so brackets
