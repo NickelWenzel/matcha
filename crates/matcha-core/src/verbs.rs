@@ -612,7 +612,7 @@ impl Document {
     /// [`uncomment_lines`](Self::uncomment_lines) does. An all-blank span is
     /// commented. A no-op without a prefix ([`Document::set_line_comment`]).
     pub fn toggle_line_comment(&mut self) {
-        let Some(prefix) = self.line_comment() else { return };
+        let Some(prefix) = self.comment_prefix() else { return };
         let mut lines = self
             .spanned_rows()
             .into_iter()
@@ -636,7 +636,7 @@ impl Document {
     /// transaction; the selections survive. A no-op until the app injects a
     /// prefix ([`Document::set_line_comment`]) — the core knows no language.
     pub fn comment_lines(&mut self) {
-        let Some(prefix) = self.line_comment() else { return };
+        let Some(prefix) = self.comment_prefix() else { return };
         let buffer = &self.buffer;
         let rows = self.spanned_rows();
         let indents: Vec<(u32, u32)> = rows
@@ -660,7 +660,7 @@ impl Document {
     /// they are. One transaction; the selections survive. A no-op without a
     /// prefix ([`Document::set_line_comment`]).
     pub fn uncomment_lines(&mut self) {
-        let Some(prefix) = self.line_comment() else { return };
+        let Some(prefix) = self.comment_prefix() else { return };
         let buffer = &self.buffer;
         let ops = self
             .spanned_rows()
@@ -1223,6 +1223,19 @@ mod tests {
         assert!(!d.selections().newest().is_empty(), "the selection survives");
         d.undo();
         assert_eq!(d.text(), "  // a\n\n    b", "one undo step");
+    }
+
+    #[test]
+    fn the_default_prefix_drives_the_verbs_but_not_bracket_matching() {
+        let mut d = doc("get(\"http://x\")");
+        d.set_default_line_comment(Some("//"));
+        assert_eq!(d.brackets().all().len(), 2, "the closing bracket still counts");
+        d.comment_lines();
+        assert_eq!(d.text(), "// get(\"http://x\")");
+        d.uncomment_lines();
+        d.set_line_comment(Some("#"));
+        d.comment_lines();
+        assert_eq!(d.text(), "# get(\"http://x\")", "a set prefix beats the default");
     }
 
     #[test]

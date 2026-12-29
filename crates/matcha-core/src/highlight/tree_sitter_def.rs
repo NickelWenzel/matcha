@@ -119,6 +119,10 @@ impl TreeSitterDef {
         Ok(Self { language, query: Arc::new(query) })
     }
 
+    pub(crate) fn name(&self) -> Option<&str> {
+        self.language.name()
+    }
+
     /// A parser set to this grammar.
     pub(crate) fn parser(&self) -> Parser {
         let mut parser = Parser::new();

@@ -12,6 +12,21 @@ use super::TreeSitterDef;
 /// so a backend added later can't break a caller's `match`.
 pub struct Grammar(pub(super) Inner);
 
+impl Grammar {
+    /// The language's name as the grammar spells it: a `.sublime-syntax` file's
+    /// `name` (`C++`), or a tree-sitter grammar's (`cpp`). `None` for a
+    /// tree-sitter grammar older than ABI 15, which carries no name.
+    #[must_use]
+    pub fn name(&self) -> Option<&str> {
+        match self.0 {
+            #[cfg(feature = "syntect")]
+            Inner::Syntect(ref def) => Some(def.name()),
+            #[cfg(feature = "tree-sitter")]
+            Inner::TreeSitter(ref def) => def.name(),
+        }
+    }
+}
+
 /// The backend a [`Grammar`] selects. Visible to `highlight` alone, which
 /// builds the matching cache backend from it.
 pub(super) enum Inner {

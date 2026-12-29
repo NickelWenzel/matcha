@@ -204,6 +204,10 @@ impl SyntaxDef {
         Ok(Self { set: builder.build(), name })
     }
 
+    pub(crate) fn name(&self) -> &str {
+        &self.name
+    }
+
     /// The syntax reference to parse with — the one injected grammar.
     fn reference(&self) -> &SyntaxReference {
         self.set
