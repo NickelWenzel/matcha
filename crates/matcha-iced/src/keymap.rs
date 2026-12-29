@@ -40,6 +40,10 @@ impl Chord {
 /// Popup, signature-box and snippet keys keep priority while those are open,
 /// and the find-bar chords (Ctrl+F, Ctrl+H, Escape) are not editor keys.
 ///
+/// Ctrl+K (Cmd+K on macOS) starts the two-step shortcuts Ctrl+K Ctrl+C and
+/// Ctrl+K Ctrl+U. Binding or unbinding Ctrl+K turns both off; their second key
+/// cannot be overridden.
+///
 /// ```
 /// use iced::keyboard::{key::Named, Key, Modifiers};
 /// use matcha_iced::{keymap::{Chord, Keymap}, Action};

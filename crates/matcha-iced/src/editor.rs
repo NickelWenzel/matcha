@@ -105,6 +105,8 @@ const CARET_WIDTH: f32 = 2.0;
 /// Caret blink half-period, in milliseconds: the caret shows for
 /// one interval and hides for the next while the editor is focused.
 const BLINK_MS: u128 = 500;
+/// How long Ctrl+K waits for its second key, as in VS Code.
+const PREFIX_TIMEOUT: Duration = Duration::from_secs(5);
 /// Scrollbar overlay width (px), on the right edge, shown only on overflow.
 /// Exposed so app chrome (e.g. a floating find bar) can inset itself clear of
 /// the scrollbar lane.
@@ -191,6 +193,11 @@ pub enum Action {
     Outdent,
     /// Toggle the language's line comment on the spanned lines (Ctrl+/).
     ToggleComment,
+    /// Comment the spanned lines, commented or not (Ctrl+K Ctrl+C).
+    Comment,
+    /// Strip one line-comment marker from each commented line spanned
+    /// (Ctrl+K Ctrl+U).
+    Uncomment,
     /// Delete each selection's whole-line block (Ctrl+Shift+K).
     DeleteLine,
     /// Open a fresh indent-carrying line below (Ctrl+Enter) or above
@@ -561,6 +568,8 @@ struct State {
     /// result is broadcast to every widget, so only the editor that asked
     /// consumes the next `clipboard::Event::Read`.
     paste_pending: bool,
+    /// When Ctrl+K was pressed, while it waits for its second key.
+    prefix_at: Option<Instant>,
     /// The buffer row under the pointer while it is over the gutter — drives
     /// the hovered fold chevron's brightening (disambiguating adjacent
     /// chevrons). Tracked so a row-to-row move inside the gutter repaints
@@ -621,6 +630,7 @@ impl Default for State {
             hover_scroll: 0.0,
             gutter_hover: false,
             paste_pending: false,
+            prefix_at: None,
             gutter_hover_row: None,
             fold_preview: None,
             hover_chip: None,
@@ -644,11 +654,13 @@ impl State {
     fn focus(&mut self) {
         let now = Instant::now();
         self.focus = Some(Focus { updated_at: now, now });
+        self.prefix_at = None;
     }
 
     /// Drop focus; the caret stops being painted.
     fn unfocus(&mut self) {
         self.focus = None;
+        self.prefix_at = None;
     }
 
     /// Restart the blink at solid-on for caret activity (typing/moving), so the
@@ -2518,8 +2530,34 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
                 shell.request_redraw();
                 shell.capture_event();
             }
-            Event::Keyboard(Keyboard::KeyPressed { key, text, modifiers, physical_key, .. }) => {
+            Event::Keyboard(Keyboard::KeyPressed { key, text, modifiers, physical_key, repeat, .. }) => {
                 if !state.is_focused() {
+                    return;
+                }
+                // The key after Ctrl+K belongs to the shortcut even when it
+                // completes none, so Ctrl+K Ctrl+X never cuts.
+                if let Some(at) = state.prefix_at.filter(|at| at.elapsed() < PREFIX_TIMEOUT) {
+                    let modifier = matches!(
+                        key,
+                        Key::Named(
+                            Named::Control
+                                | Named::Shift
+                                | Named::Alt
+                                | Named::AltGraph
+                                | Named::Super
+                                | Named::Meta
+                                | Named::CapsLock
+                        )
+                    );
+                    state.prefix_at = (modifier || *repeat).then_some(at);
+                    if state.prefix_at.is_none() {
+                        if let Some(action) = interpret_prefixed(key, *modifiers) {
+                            state.autoscroll = true;
+                            state.ping();
+                            shell.publish((self.on_action)(action));
+                        }
+                    }
+                    shell.capture_event();
                     return;
                 }
                 // Numpad-with-NumLock quirk (iced/winit on Windows): a numpad
@@ -2599,6 +2637,11 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
                     }
                     Some(None) => return,
                     None => {}
+                }
+                if is_ctrl_char(key, *modifiers, "k") {
+                    state.prefix_at = Some(Instant::now());
+                    shell.capture_event();
+                    return;
                 }
                 // Ctrl+C/X/V need the clipboard and the document, which
                 // `interpret_key` has no access to — handle them here first.
@@ -2732,6 +2775,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
                 state.column_drag_anchor = None;
                 state.scrollbar_grab = None;
                 state.hscrollbar_grab = None;
+                state.prefix_at = None;
             }
             // Drive the caret blink: advance the clock and schedule the next
             // toggle. Mirrors iced `text_input` — the chain self-sustains from
@@ -3935,6 +3979,25 @@ fn numpad_text(physical: &iced::keyboard::key::Physical, text: Option<&str>) -> 
     }
     let ch = text?.chars().next()?;
     (!ch.is_control()).then_some(ch)
+}
+
+/// Whether the press is `c` with Ctrl (Cmd on macOS) and neither Shift nor Alt.
+fn is_ctrl_char(key: &Key, mods: Modifiers, c: &str) -> bool {
+    mods.command()
+        && !mods.shift()
+        && !mods.alt()
+        && matches!(key, Key::Character(k) if k.eq_ignore_ascii_case(c))
+}
+
+/// The action of a key pressed after Ctrl+K.
+fn interpret_prefixed(key: &Key, mods: Modifiers) -> Option<Action> {
+    if is_ctrl_char(key, mods, "c") {
+        Some(Action::Comment)
+    } else if is_ctrl_char(key, mods, "u") {
+        Some(Action::Uncomment)
+    } else {
+        None
+    }
 }
 
 fn interpret_key(key: &Key, text: Option<&str>, mods: Modifiers) -> Option<Action> {
@@ -5765,6 +5828,78 @@ mod tests {
         let (actions, _) = pump(&doc, None, cache, &mut r, Point::new(200.0, 5.0), &[press]);
         assert!(actions.contains(&Action::Format), "Shift+Alt+F formats: {actions:?}");
         assert!(!actions.iter().any(|a| matches!(a, Action::Type(_))), "the layout's character is not typed");
+    }
+
+    fn key_press(key: Key, modifiers: Modifiers, repeat: bool) -> iced::Event {
+        use iced::keyboard::{key::{NativeCode, Physical}, Location};
+        let text = match &key {
+            Key::Character(c) => Some(c.clone()),
+            _ => None,
+        };
+        iced::Event::Keyboard(Keyboard::KeyPressed {
+            modified_key: key.clone(),
+            key,
+            physical_key: Physical::Unidentified(NativeCode::Unidentified),
+            location: Location::Standard,
+            modifiers,
+            text,
+            repeat,
+        })
+    }
+
+    /// What the keys `events` publish, viewport reports aside.
+    fn key_actions(keymap: &Keymap, events: &[iced::Event]) -> Vec<Action> {
+        let doc = Document::new("x\n").expect("doc fits");
+        let mut r = headless_renderer();
+        let cache = iced_runtime::user_interface::Cache::new();
+        let editor = Editor::new(&doc, |a| a).keymap(keymap);
+        let mut actions = pump_editor(editor, cache, &mut r, Point::new(200.0, 5.0), events).actions;
+        actions.retain(|a| !matches!(a, Action::ViewportChanged(_)));
+        actions
+    }
+
+    fn ctrl(c: &str) -> iced::Event {
+        key_press(Key::Character(c.into()), Modifiers::COMMAND, false)
+    }
+
+    #[test]
+    fn ctrl_k_ctrl_c_comments_and_ctrl_k_ctrl_u_uncomments() {
+        let keymap = Keymap::new();
+        assert_eq!(key_actions(&keymap, &[ctrl("k"), ctrl("c")]), [Action::Comment]);
+        assert_eq!(key_actions(&keymap, &[ctrl("k"), ctrl("u")]), [Action::Uncomment]);
+        // Ctrl let go and pressed again between the steps, and Ctrl+K held down.
+        let control = key_press(Key::Named(Named::Control), Modifiers::COMMAND, false);
+        let held = key_press(Key::Character("k".into()), Modifiers::COMMAND, true);
+        assert_eq!(key_actions(&keymap, &[ctrl("k"), held, control, ctrl("c")]), [Action::Comment]);
+    }
+
+    #[test]
+    fn a_key_that_completes_no_shortcut_is_swallowed_once() {
+        let keymap = Keymap::new();
+        assert_eq!(key_actions(&keymap, &[ctrl("k"), ctrl("x")]), [], "nothing is cut");
+        let x = || key_press(Key::Character("x".into()), Modifiers::empty(), false);
+        assert_eq!(key_actions(&keymap, &[ctrl("k"), x(), x()]), [Action::Type('x')]);
+    }
+
+    #[test]
+    fn a_click_or_losing_the_window_cancels_ctrl_k() {
+        let x = || key_press(Key::Character("x".into()), Modifiers::empty(), false);
+        let click = iced::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left));
+        for cancel in [click, iced::Event::Window(window::Event::Unfocused)] {
+            let actions = key_actions(&Keymap::new(), &[ctrl("k"), cancel, x()]);
+            assert_eq!(actions.last(), Some(&Action::Type('x')), "{actions:?}");
+        }
+    }
+
+    #[test]
+    fn overriding_ctrl_k_turns_the_two_step_shortcuts_off() {
+        use crate::keymap::Chord;
+        let k = || Chord::new(Key::Character("k".into()), Modifiers::COMMAND);
+        let u = key_press(Key::Character("u".into()), Modifiers::CTRL, false);
+        let unbound = Keymap::new().unbind(k());
+        assert_eq!(key_actions(&unbound, &[ctrl("k"), u.clone()]), [Action::RemoveNewestCaret]);
+        let bound = Keymap::new().bind(k(), Action::Undo);
+        assert_eq!(key_actions(&bound, &[ctrl("k"), u]), [Action::Undo, Action::RemoveNewestCaret]);
     }
 
     /// Rendering a different document in the same tree position starts the

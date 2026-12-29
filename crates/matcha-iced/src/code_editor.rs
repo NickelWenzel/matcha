@@ -558,8 +558,8 @@ impl CodeEditor {
         self
     }
 
-    /// Set the line-comment marker used by toggle-comment (e.g. `Some("//")`);
-    /// `None` (the default) disables toggle-comment. It also drives comment-aware
+    /// Set the line-comment marker used by the comment actions (e.g. `Some("//")`);
+    /// `None` (the default) disables them. It also drives comment-aware
     /// bracket matching, so brackets inside `// …` stop being matched / coloured /
     /// folded. Language config, like the grammar — the core ships none.
     #[must_use]
@@ -1713,6 +1713,8 @@ impl CodeEditor {
             Action::Tab => self.doc.tab(),
             Action::Outdent => self.doc.outdent(),
             Action::ToggleComment => self.doc.toggle_line_comment(),
+            Action::Comment => self.doc.comment_lines(),
+            Action::Uncomment => self.doc.uncomment_lines(),
             Action::DeleteLine => self.doc.delete_line(),
             Action::InsertLine { down } => self.doc.insert_line(down),
             Action::Cut => self.doc.cut(),
