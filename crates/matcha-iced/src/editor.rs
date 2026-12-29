@@ -542,6 +542,10 @@ struct State {
     /// The horizontal analog of `scrollbar_grab`: the grab offset within the
     /// bottom scrollbar thumb while dragging it. `None` otherwise.
     hscrollbar_grab: Option<f32>,
+    /// The same offset within the minimap's slider while dragging it.
+    minimap_grab: Option<f32>,
+    /// Whether the pointer is on the minimap, which shows its slider.
+    minimap_hover: bool,
     /// The last visible row range reported to the app (the tokenize target +
     /// highlight retention window), to dedupe `Action::ViewportChanged` so it
     /// fires only when the visible range actually moves. `MAX..MAX` until the
@@ -639,6 +643,8 @@ impl Default for State {
             column_drag_anchor: None,
             scrollbar_grab: None,
             hscrollbar_grab: None,
+            minimap_grab: None,
+            minimap_hover: false,
             last_reported_viewport: u32::MAX..u32::MAX,
             last_reported_minimap: 0.0,
             last_reported_minimap_rows: 0..0,
@@ -2149,6 +2155,11 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
             fill(renderer, Rectangle { x: sb.x, y: sb.thumb_y, width: SCROLLBAR_WIDTH, height: sb.thumb_h }, thumb);
         }
 
+        if let Some(map) = map.filter(|_| state.minimap_hover || state.minimap_grab.is_some()) {
+            let color = if state.minimap_grab.is_some() { style.minimap.slider_active } else { style.minimap.slider };
+            fill(renderer, map.slider(), color);
+        }
+
         // Horizontal scrollbar thumb (bottom edge, only on horizontal overflow) —
         // the same translucent thumb as the vertical bar, no overview markers. Its
         // track stops at the vertical bar, so the two meet at the corner cleanly.
@@ -2260,7 +2271,17 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
                         return;
                     }
                 }
+                // On the minimap's slider a press starts a drag; elsewhere on
+                // the map it centers the row under the pointer and drags on
+                // from there.
                 if self.on_minimap(state, &rows, bounds, pos) {
+                    if let Some(map) = self.minimap_layout(state, bounds) {
+                        if !map.slider().contains(pos) {
+                            state.scroll = ScrollAnchor::from_rows(map.top_centering(pos.y), line_h);
+                        }
+                    }
+                    state.minimap_grab = self.minimap_layout(state, bounds).map(|map| pos.y - map.slider().y);
+                    shell.request_redraw();
                     shell.capture_event();
                     return;
                 }
@@ -2459,6 +2480,11 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
                     state.gutter_hover_row = gutter_row;
                     shell.request_redraw();
                 }
+                let minimap_hover = cursor.position().is_some_and(|p| self.on_minimap(state, &rows, bounds, p));
+                if minimap_hover != state.minimap_hover {
+                    state.minimap_hover = minimap_hover;
+                    shell.request_redraw();
+                }
                 // Extend an armed drag to the cursor. Use the raw position (not
                 // `position_over`) so a drag past the viewport edge keeps
                 // selecting — `hit_test` clamps to the buffer.
@@ -2469,6 +2495,12 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
                         (self.scrollbar(bounds, line_h, state.scroll.rows(line_h)), cursor.position())
                     {
                         state.scroll = ScrollAnchor::from_rows(sb.scroll_rows_for_thumb_top(pos.y - grab), line_h);
+                        shell.request_redraw();
+                    }
+                    shell.capture_event();
+                } else if let Some(grab) = state.minimap_grab {
+                    if let (Some(map), Some(pos)) = (self.minimap_layout(state, bounds), cursor.position()) {
+                        state.scroll = ScrollAnchor::from_rows(map.top_for_slider(pos.y - grab), line_h);
                         shell.request_redraw();
                     }
                     shell.capture_event();
@@ -2562,8 +2594,17 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
                 let ended_box = state.column_drag_anchor.take().is_some();
                 let ended_sb = state.scrollbar_grab.take().is_some();
                 let ended_hsb = state.hscrollbar_grab.take().is_some();
-                if ended_drag || ended_box || ended_sb || ended_hsb {
+                let ended_map = state.minimap_grab.take().is_some();
+                if ended_map {
+                    shell.request_redraw();
+                }
+                if ended_drag || ended_box || ended_sb || ended_hsb || ended_map {
                     shell.capture_event();
+                }
+            }
+            Event::Mouse(mouse::Event::CursorLeft) => {
+                if std::mem::take(&mut state.minimap_hover) {
+                    shell.request_redraw();
                 }
             }
             Event::Mouse(mouse::Event::WheelScrolled { delta }) => {
@@ -2602,6 +2643,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
                 // CursorMoved. Let the drag win.
                 if state.scrollbar_grab.is_some()
                     || state.hscrollbar_grab.is_some()
+                    || state.minimap_grab.is_some()
                     || cursor.position_over(bounds).is_none()
                 {
                     return;
@@ -2883,6 +2925,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
                 state.scrollbar_grab = None;
                 state.hscrollbar_grab = None;
                 state.prefix_at = None;
+                state.minimap_grab = None;
             }
             // Drive the caret blink: advance the clock and schedule the next
             // toggle. Mirrors iced `text_input` — the chain self-sustains from
@@ -2962,9 +3005,9 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Editor<'_, Messag
         let state = tree.state.downcast_ref::<State>();
         let advance = state.metrics.advance;
         let bounds = layout.bounds();
-        // A thumb drag (either bar) holds the arrow for its whole duration, even
+        // A drag of either bar or the minimap holds the arrow for its whole duration, even
         // as the cursor drifts off the band (the grab tracks the raw cursor).
-        if state.scrollbar_grab.is_some() || state.hscrollbar_grab.is_some() {
+        if state.scrollbar_grab.is_some() || state.hscrollbar_grab.is_some() || state.minimap_grab.is_some() {
             return mouse::Interaction::default();
         }
         let rows = self.doc.rows();
@@ -6029,7 +6072,7 @@ mod tests {
         assert_eq!(max(&with) - max(&without), map.width, "text under the map can be scrolled into view");
 
         let press = [iced::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))];
-        let on_map = Point::new(map.x + 5.0, 50.0);
+        let on_map = Point::new(map.x + 5.0, 10.0);
         let cache = iced_runtime::user_interface::Cache::new();
         let first = pump_editor(with, cache, &mut r, on_map, &press);
         let width = first.actions.iter().find_map(|a| match a {
@@ -6045,6 +6088,40 @@ mod tests {
         assert!(hidden.actions.contains(&Action::MinimapResized(0.0)));
         assert!(hidden.actions.contains(&Action::MinimapRowsChanged(0..0)));
         assert!(hidden.actions.iter().any(|a| matches!(a, Action::PlaceCaret(_) | Action::DragSelect { .. })));
+    }
+
+    /// A press beside the slider jumps there, and dragging on from it, or
+    /// from the slider itself, scrolls until the release.
+    #[cfg(feature = "minimap")]
+    #[test]
+    fn the_minimap_scrolls_by_click_and_drag() {
+        let doc = Document::new(&"x\n".repeat(1000)).expect("doc fits");
+        let mut r = headless_renderer();
+        let mut cache = iced_runtime::user_interface::Cache::new();
+        // Runs `event` at `y` on the map, and a move there to have the new
+        // viewport reported: its first row, if it changed.
+        let mut at = |y: f32, event: mouse::Event| {
+            let at = Point::new(500.0 - SCROLLBAR_WIDTH - 5.0, y);
+            let events = [event, mouse::Event::CursorMoved { position: at }].map(iced::Event::Mouse);
+            let out = pump_editor(Editor::new(&doc, |a| a).minimap(true), std::mem::take(&mut cache), &mut r, at, &events);
+            cache = out.cache;
+            assert!(!out.actions.iter().any(|a| matches!(a, Action::PlaceCaret(_) | Action::DragSelect { .. })));
+            out.actions.into_iter().rev().find_map(|a| match a {
+                Action::ViewportChanged(rows) => Some(rows.start),
+                _ => None,
+            })
+        };
+        let moved = |y| mouse::Event::CursorMoved { position: Point::new(0.0, y) };
+        let (press, release) = (mouse::Event::ButtonPressed(mouse::Button::Left), mouse::Event::ButtonReleased(mouse::Button::Left));
+        assert_eq!(at(10.0, moved(10.0)), Some(0));
+        assert_eq!(at(10.0, press), None, "grabbing the slider does not scroll");
+        let dragged = at(110.0, moved(110.0)).expect("the drag scrolls");
+        assert!(dragged > 200, "{dragged}");
+        assert_eq!(at(110.0, release), None);
+        assert_eq!(at(200.0, moved(200.0)), None, "the drag has ended");
+        let jumped = at(300.0, press).expect("a click beside the slider jumps");
+        assert!(jumped > dragged, "{jumped}");
+        assert_eq!(at(-900.0, moved(-900.0)), Some(0), "dragged past the top");
     }
 
     /// The map's rows are reported in buffer rows, whole tiles at a time.
