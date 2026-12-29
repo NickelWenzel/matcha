@@ -1,0 +1,4 @@
+# kache compiles examples without incremental compilation, and goes back to its cache every few
+# builds. This keeps every workspace crate incremental. Without kache it does nothing.
+[env]
+KACHE_PRESERVE_INCREMENTAL = "1"
