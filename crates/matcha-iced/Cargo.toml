@@ -39,6 +39,9 @@ syntect = ["matcha-core/syntect"]
 # Tree-sitter highlighting: `CodeEditor::language` then also accepts a
 # `matcha_core::TreeSitterDef`. Forwards to matcha-core's backend.
 tree-sitter = ["matcha-core/tree-sitter"]
+# The minimap, `CodeEditor::minimap`. It draws images, so it turns on iced's
+# image support, which brings in the `image` crate.
+minimap = ["iced/image-without-codecs"]
 
 [dev-dependencies]
 # Headless render-to-PNG for self-validation screenshots: construct a real
