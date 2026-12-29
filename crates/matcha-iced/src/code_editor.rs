@@ -47,7 +47,7 @@ use matcha_core::{
     Document, EditOp, FindQuery, FormatRequest, Grammar, Hover,
     HoverCx, HoverInfo, InsertText, Point, RenameRequest, Revision, Selection, SelectionId, SelectionSet, Severity,
     SignatureCx, SignatureHelp, SignatureInfo, Snippet, SnippetSession, TabOutcome, Ticket,
-    TokenTheme, TransactionError, LOOKBACK_LINES,
+    TokenTheme, TransactionError, HIGHLIGHT_MAX_WINDOW_ROWS, HIGHLIGHT_WINDOW_SLACK, LOOKBACK_LINES,
 };
 
 use crate::editor::{Action, Editor, Wake};
@@ -297,6 +297,8 @@ pub struct CodeEditor {
     show_minimap: bool,
     /// The map's current width, which the floating bars keep clear of.
     minimap_width: f32,
+    /// The buffer rows the map shows, empty without one.
+    minimap_rows: Range<u32>,
     style: Box<StyleFn<'static>>,
     /// Mints the ticket every async request carries. Per editor, so two
     /// requests at one revision still differ.
@@ -455,6 +457,7 @@ impl CodeEditor {
             #[cfg(feature = "minimap")]
             show_minimap: false,
             minimap_width: 0.0,
+            minimap_rows: 0..0,
             style: Box::new(Style::from_theme),
             tickets: ticket::Counter::new(),
             awaiting: Awaiting::default(),
@@ -1011,11 +1014,8 @@ impl CodeEditor {
             // `apply`.
             Event::Editor(Action::ViewportChanged(rows)) => {
                 let left_window = self.inlays.window.as_ref().is_some_and(|w| rows.start < w.start || rows.end > w.end);
-                self.viewport = rows.clone();
-                self.doc.set_highlight_window(rows.clone());
-                if !self.pool_viewport(rows.clone()) {
-                    self.doc.tokenize_highlight(rows.end);
-                }
+                self.viewport = rows;
+                self.aim_highlight();
                 self.hover = None; // scroll closes the hover…
                 self.abandon(Awaited::Hover); // …and retires a pending one
                 self.inlay_card = None;
@@ -1023,6 +1023,11 @@ impl CodeEditor {
                 if left_window {
                     self.wait_inlays(INLAY_SCROLL_DELAY, Some(INLAY_SCROLL_CAP));
                 }
+                Task::none()
+            }
+            Event::Editor(Action::MinimapRowsChanged(rows)) => {
+                self.minimap_rows = rows;
+                self.aim_highlight();
                 Task::none()
             }
             Event::Editor(Action::MinimapResized(width)) => {
@@ -1662,7 +1667,7 @@ impl CodeEditor {
     fn seed_highlight(&mut self) {
         if !self.pool_seed() {
             let n = self.doc.buffer().line_count();
-            let aim = if self.viewport.is_empty() || self.viewport.start >= n { 0..n } else { self.viewport.clone() };
+            let aim = if self.viewport.is_empty() || self.viewport.start >= n { 0..n } else { self.highlight_rows() };
             self.doc.set_highlight_window(aim);
             self.doc.tokenize_highlight(n);
         }
@@ -1675,6 +1680,30 @@ impl CodeEditor {
         }
         self.doc.set_syntax(grammar, self.theme.clone());
         self.has_syntax = true;
+    }
+
+    /// Point the highlighter at the rows on screen and color them.
+    fn aim_highlight(&mut self) {
+        let rows = self.highlight_rows();
+        self.doc.set_highlight_window(rows.clone());
+        if !self.pool_viewport(rows) {
+            self.doc.tokenize_highlight(self.viewport.end);
+        }
+    }
+
+    /// The rows to keep highlighted: the viewport and the minimap around it.
+    fn highlight_rows(&self) -> Range<u32> {
+        let (view, map) = (&self.viewport, &self.minimap_rows);
+        // After a jump the map's rows are a report behind.
+        if map.end <= view.start || view.end <= map.start {
+            return view.clone();
+        }
+        // The core cuts a longer window off at its end, which could cost the
+        // viewport its colors when folds make the map span many rows.
+        let longest = HIGHLIGHT_MAX_WINDOW_ROWS - 2 * HIGHLIGHT_WINDOW_SLACK;
+        let spare = longest.saturating_sub(view.end - view.start) / 2;
+        let start = map.start.clamp(view.start.saturating_sub(spare), view.start);
+        start..map.end.clamp(view.end, view.end.saturating_add(spare))
     }
 
     /// Push the live query text + its options into the document — the ONE place a
@@ -1822,7 +1851,8 @@ impl CodeEditor {
             | Action::InlayHover { .. }
             | Action::InlayJump { .. }
             | Action::InlayInsert { .. }
-            | Action::MinimapResized(_) => {}
+            | Action::MinimapResized(_)
+            | Action::MinimapRowsChanged(_) => {}
         }
         self.after_edit(comp_event);
         // Dirty only on an actual text change — a bare caret move / selection must
@@ -2859,6 +2889,53 @@ mod tests {
             ed.document().highlight_line_spans(100_000).is_some_and(|spans| !spans.is_empty()),
             "the reported viewport is coloured",
         );
+    }
+
+    /// Rows the minimap shows far below the viewport are colored, and dropped
+    /// again once the map is hidden.
+    #[cfg(any(feature = "syntect", feature = "tree-sitter"))]
+    fn assert_the_minimap_rows_are_colored(grammar: Grammar) {
+        let mut ed = CodeEditor::new("fn f() {}\n".repeat(3000)).language(grammar);
+        let mut show = |action| {
+            let _ = ed.update(Event::Editor(action), Instant::now());
+            while ed.document().highlight_frontier().is_some() {
+                let _ = ed.update(Event::HighlightSweep, Instant::now());
+            }
+            ed.document().highlight_line_spans(1900).is_some_and(|spans| !spans.is_empty())
+        };
+        assert!(!show(Action::ViewportChanged(0..40)), "out of the viewport's reach");
+        assert!(show(Action::MinimapRowsChanged(0..1920)));
+        assert!(!show(Action::MinimapRowsChanged(0..0)));
+    }
+
+    #[cfg(feature = "syntect")]
+    #[test]
+    fn the_minimap_rows_are_colored_with_syntect() {
+        assert_the_minimap_rows_are_colored(SyntaxDef::from_sublime_syntax(GRAMMAR).expect("grammar parses").into());
+    }
+
+    #[cfg(feature = "tree-sitter")]
+    #[test]
+    fn the_minimap_rows_are_colored_with_tree_sitter() {
+        assert_the_minimap_rows_are_colored(rust_tree_sitter().into());
+    }
+
+    #[test]
+    fn the_viewport_stays_in_the_highlight_window_whatever_the_map_shows() {
+        let mut ed = CodeEditor::new("");
+        ed.viewport = 5000..5040;
+        for (map, rows) in [
+            (0..0, 5000..5040),
+            (4500..5800, 4500..5800),
+            (100..900, 5000..5040),       // not reported again since a jump
+            (0..90_000, 3484..6556),      // folds hide most of it
+            (5010..5020, 5000..5040),
+        ] {
+            ed.minimap_rows = map.clone();
+            assert_eq!(ed.highlight_rows(), rows, "{map:?}");
+            let window = matcha_core::padded_highlight_window(rows, 100_000);
+            assert!(window.start <= 5000 && window.end >= 5040);
+        }
     }
 
     #[cfg(feature = "syntect")]

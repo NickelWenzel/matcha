@@ -220,24 +220,25 @@ impl HighlightPool {
         self.window = matcha_core::padded_highlight_window(viewport, n);
     }
 
-    /// Restart the sweep after an edit (fresh snapshot) AND repaint the viewport
+    /// Restart the sweep of `rows` after an edit (fresh snapshot) AND repaint the viewport
     /// now — the pair must go together: a bare `start` leaves the visible rows
     /// showing pre-edit colours until the chain verifies down to them.
-    pub(crate) fn restart(&mut self, doc: &mut Document, viewport: Range<u32>) {
-        self.start(doc, viewport.clone());
+    pub(crate) fn restart(&mut self, doc: &mut Document, rows: Range<u32>, viewport: Range<u32>) {
+        self.start(doc, rows);
         self.speculate(doc, viewport);
     }
 
-    /// Re-aim the window on a scroll (no edit) AND repaint the newly-visible rows
+    /// Re-aim the window at `rows` on a scroll (no edit) AND repaint the newly-visible rows
     /// now — the same pairing as [`Self::restart`], one owner.
-    pub(crate) fn reaim(&mut self, doc: &mut Document, viewport: Range<u32>) {
+    pub(crate) fn reaim(&mut self, doc: &mut Document, rows: Range<u32>, viewport: Range<u32>) {
         let n = doc.buffer().line_count();
-        self.set_window(viewport.clone(), n);
+        self.set_window(rows, n);
         self.speculate(doc, viewport);
     }
 
-    /// Paint the viewport window immediately from a GUESSED fresh state,
-    /// SYNCHRONOUSLY — one window of rows is a few ms. Absorbed `verified=false`:
+    /// Paint the rows around the viewport immediately from a GUESSED fresh state,
+    /// SYNCHRONOUSLY, which costs tens of ms with a real grammar: the rest of a
+    /// window the minimap widened waits for the workers. Absorbed `verified=false`:
     /// spans show on the still-dirty rows, no checkpoints are planted, and the
     /// parallel chain re-verifies them per line. No-op once the sweep is done or
     /// if the pool's snapshot is stale.
@@ -246,8 +247,9 @@ impl HighlightPool {
             return;
         }
         let n = self.snapshot.line_count();
-        let _ = viewport;
-        let rows = self.window.start.saturating_sub(SPECULATION_BACKOFF)..self.window.end.min(n);
+        let near = matcha_core::padded_highlight_window(viewport, n);
+        let paint = near.start.max(self.window.start)..near.end.min(self.window.end);
+        let rows = paint.start.saturating_sub(SPECULATION_BACKOFF)..paint.end;
         if rows.start >= rows.end {
             return;
         }
@@ -256,7 +258,7 @@ impl HighlightPool {
             &self.snapshot,
             rows,
             SegmentStart::Fresh,
-            Some(self.window.clone()),
+            Some(paint),
             None,
         );
         doc.absorb_highlight(self.rev, seg, false);
@@ -334,6 +336,26 @@ mod tests {
             crate::matcha_dark_theme(),
         );
         doc
+    }
+
+    /// The synchronous repaint stays near the viewport however many rows the
+    /// minimap adds to the window; the workers color the others.
+    #[test]
+    fn only_the_rows_near_the_viewport_are_painted_at_once() {
+        let mut doc = grammar_doc(&"x \"s\"\n".repeat(3000));
+        doc.set_highlight_window(0..1500);
+        let mut pool = HighlightPool::new(&doc, 0..1500).expect("grammar → engine");
+        doc.type_char('y');
+        pool.restart(&mut doc, 0..1500, 0..40);
+        assert!(doc.highlight_line_spans(500).is_some(), "near the viewport");
+        assert!(doc.highlight_line_spans(1400).is_none(), "only on the map");
+        let started = std::time::Instant::now();
+        while pool.active {
+            assert!(started.elapsed().as_secs() < 30, "the sweep did not finish");
+            pool.poll(&mut doc);
+            std::thread::yield_now();
+        }
+        assert!(doc.highlight_line_spans(1400).is_some(), "the sweep reached the map's rows");
     }
 
     /// `poll` must PACE the verified chain: one frame absorbs at most

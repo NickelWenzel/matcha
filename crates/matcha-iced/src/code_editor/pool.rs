@@ -23,7 +23,7 @@ impl CodeEditor {
             && self.doc.highlight_engine().is_some()
     }
 
-    /// Aim the pool at the new viewport `rows`, creating it on first sight.
+    /// Aim the pool at `rows`, creating it on first sight.
     pub(super) fn pool_viewport(&mut self, rows: Range<u32>) -> bool {
         if !self.uses_pool() {
             return false;
@@ -32,10 +32,10 @@ impl CodeEditor {
         // synchronously now and verified in place. The whole-doc synchronous
         // walk would race the pool.
         if let Some(mut pool) = self.hl_pool.take() {
-            pool.reaim(&mut self.doc, rows);
+            pool.reaim(&mut self.doc, rows, self.viewport.clone());
             self.hl_pool = Some(pool);
-        } else if let Some(pool) = HighlightPool::new(&self.doc, rows.clone()) {
-            pool.speculate(&mut self.doc, rows);
+        } else if let Some(pool) = HighlightPool::new(&self.doc, rows) {
+            pool.speculate(&mut self.doc, self.viewport.clone());
             self.hl_pool = Some(pool);
         }
         true
@@ -51,11 +51,12 @@ impl CodeEditor {
             }
             return false;
         }
+        let rows = self.highlight_rows();
         if let Some(mut pool) = self.hl_pool.take() {
             if pool.rev != self.doc.revision() {
                 // An edit landed: re-sweep from a fresh snapshot AND repaint
                 // the viewport now (the verified prefix in the cache survives).
-                pool.restart(&mut self.doc, self.viewport.clone());
+                pool.restart(&mut self.doc, rows, self.viewport.clone());
             } else {
                 // Drain finished jobs and advance the verified chain.
                 pool.poll(&mut self.doc);
@@ -69,7 +70,7 @@ impl CodeEditor {
                 let n = self.doc.buffer().line_count();
                 self.doc.tokenize_highlight(n);
             }
-        } else if let Some(pool) = HighlightPool::new(&self.doc, self.viewport.clone()) {
+        } else if let Some(pool) = HighlightPool::new(&self.doc, rows) {
             // Large but no pool yet (grew past the threshold): create it rather
             // than tokenize the whole document synchronously.
             self.hl_pool = Some(pool);
@@ -78,11 +79,11 @@ impl CodeEditor {
     }
 
     /// Start the pool for a freshly loaded document or grammar, aimed at the
-    /// current viewport (the first `ViewportChanged` reaims it). Recreating it
+    /// rows on screen (the first `ViewportChanged` reaims it). Recreating it
     /// here picks up a new grammar's engine.
     pub(super) fn pool_seed(&mut self) -> bool {
         let pooled = self.uses_pool();
-        self.hl_pool = if pooled { HighlightPool::new(&self.doc, self.viewport.clone()) } else { None };
+        self.hl_pool = if pooled { HighlightPool::new(&self.doc, self.highlight_rows()) } else { None };
         pooled
     }
 

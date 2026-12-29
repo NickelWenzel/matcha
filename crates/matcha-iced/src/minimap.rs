@@ -4,13 +4,17 @@
 #[cfg(feature = "minimap")]
 pub(crate) mod tiles;
 
-#[cfg(feature = "minimap")]
 use std::ops::Range;
 
 use iced::Rectangle;
 
 /// The most columns the map shows.
 pub(crate) const MAX_COLS: u32 = 120;
+
+/// Rows per cached image, and the step the map's rows are reported in. Small
+/// enough for iced's same-frame upload (below 2 MiB) at any scale, so a
+/// repainted tile never flickers.
+pub(crate) const TILE_ROWS: u32 = 64;
 
 /// One frame's map: a strip of the document at one tiny cell per character.
 ///
@@ -69,8 +73,17 @@ impl Minimap {
         })
     }
 
+    /// The display rows of every tile at least partly on the map.
+    pub(crate) fn tile_rows(&self) -> Range<u32> {
+        let rows = self.rows();
+        if rows.is_empty() {
+            return rows;
+        }
+        let start = rows.start / TILE_ROWS * TILE_ROWS;
+        start..rows.end.next_multiple_of(TILE_ROWS).min(self.total_rows)
+    }
+
     /// The display rows at least partly on the map.
-    #[cfg(feature = "minimap")]
     pub(crate) fn rows(&self) -> Range<u32> {
         let row = u64::from(2 * self.cell);
         let end = self.scrolled + (self.bounds.height * self.scale).ceil() as u64;
