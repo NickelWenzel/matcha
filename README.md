@@ -382,11 +382,13 @@ the matching `wasm-bindgen` itself):
 
 ```bash
 cd crates/matcha-iced
-trunk serve --release --example minimal
-trunk serve --release --example lsp --features lsp
+trunk serve --example minimal
+trunk serve --example lsp --features lsp
 eval "$(../../scripts/wasm-cflags.sh)"   # tree-sitter-rust needs the wasm libc headers
-trunk serve --release --example scratch --features lsp,tree-sitter
+trunk serve --example scratch --features lsp,tree-sitter
 ```
+
+`trunk build --release`, with the same flags, builds the small page to ship.
 
 ## Acknowledgements
 
