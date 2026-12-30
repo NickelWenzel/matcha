@@ -120,7 +120,7 @@ jobs:
       # Missing docs and broken intra-doc links are denied at the crate level;
       # this catches every other rustdoc warning.
       - name: Docs build clean
-        run: cargo doc --no-deps -p matcha-core -p matcha-lsp -p matcha-iced
+        run: cargo doc --no-deps -p matcha-core -p matcha-lsp -p matcha-iced --features iced/x11,iced/thread-pool
         env:
           RUSTDOCFLAGS: -D warnings
 
@@ -133,7 +133,7 @@ jobs:
 
       # Docs that link to syntect-only items break here.
       - name: Docs build clean (tree-sitter only)
-        run: cargo doc --no-deps -p matcha-core -p matcha-iced --no-default-features --features tree-sitter
+        run: cargo doc --no-deps -p matcha-core -p matcha-iced --no-default-features --features tree-sitter,iced/x11,iced/thread-pool
         env:
           RUSTDOCFLAGS: -D warnings
 

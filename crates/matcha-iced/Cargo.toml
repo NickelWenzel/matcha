@@ -18,10 +18,11 @@ matcha-core.workspace = true
 # `matcha_iced::lsp` and driven by the `CodeEditor` glue. It owns the connection
 # to the server.
 matcha-lsp = { workspace = true, optional = true }
-# `advanced` unlocks the low-level `Widget` API (iced::advanced::*) the editor
-# widget implements directly, rather than as a canvas::Program. iced's default
-# features bring tiny-skia, which the tests draw with.
-iced = { workspace = true, default-features = true, features = ["advanced"] }
+# `advanced` unlocks the low-level `Widget` API (iced::advanced::*) the editor widget implements
+# directly, rather than as a canvas::Program. The renderer, the executor and the window backends are
+# the app's choice, so a dev build of this crate alone needs `--all-targets` or
+# `--features iced/x11,iced/thread-pool`. A release build also needs a renderer.
+iced = { workspace = true, features = ["advanced"] }
 
 # Language-server support: re-exports matcha-lsp as `matcha_iced::lsp` and adds
 # the `CodeEditor` methods that drive a client. Off by default, so a host without
@@ -45,16 +46,13 @@ tree-sitter = ["matcha-core/tree-sitter"]
 minimap = ["iced/image-without-codecs"]
 
 [dev-dependencies]
+# Tests draw with tiny-skia, so they run without a GPU. No app gets it from here.
+iced = { workspace = true, features = ["thread-pool", "tiny-skia", "x11"] }
 # Drives a real user interface with no window, so a test can draw one frame.
 iced_runtime.workspace = true
 # JSON-RPC fixtures: the glue tests write server replies as JSON and read the
 # client's requests back as JSON.
 serde_json = "1"
-
-# The tests' browser build: WebGL for browsers without WebGPU, and an embedded UI
-# font, since the web offers no system fonts.
-[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
-iced = { workspace = true, features = ["webgl", "fira-sans"] }
 
 # tree-sitter-rust: the grammar of the crate docs and the `tree-sitter`
 # feature's tests. Its build.rs predates the template that adds the wasm
@@ -65,3 +63,4 @@ tree-sitter-rust.workspace = true
 
 [package.metadata.docs.rs]
 all-features = true
+features = ["iced/thread-pool", "iced/x11"]

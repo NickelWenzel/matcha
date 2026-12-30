@@ -94,13 +94,18 @@ own `Cargo.toml`, with the iced `rev` that matcha's workspace `Cargo.toml` uses:
 
 ```toml
 [dependencies]
-iced = "0.15.0-dev"
+iced = { version = "0.15.0-dev", default-features = false, features = ["wgpu", "crisp", "web-colors", "thread-pool", "x11", "wayland"] }
 matcha-iced = { git = "https://github.com/NickelWenzel/matcha" }
 matcha-core = { git = "https://github.com/NickelWenzel/matcha" } # for grammars and themes
 
 [patch.crates-io]
 iced = { git = "https://github.com/iced-rs/iced", rev = "10e9b995eb5af74dbac08ed62b01971fe7e495b2" }
 ```
+
+`matcha-iced` turns on no renderer, executor or window backend, so the `iced`
+entry names them: `wgpu`, `thread-pool`, and `x11` and `wayland` for Linux. Add
+`linux-theme-detection` if your app follows the system theme. Without it, iced's
+default theme on Linux is always light.
 
 `CodeEditor` owns the document and runs highlighting, find, focus and language
 intelligence itself. You wire up `update`, `view` and `subscription`, and
@@ -182,7 +187,7 @@ dependencies from the quick start and keep the patch:
 
 ```toml
 [dependencies]
-iced = "0.15.0-dev"
+iced = { version = "0.15.0-dev", default-features = false, features = ["wgpu", "crisp", "web-colors", "thread-pool", "x11", "wayland"] }
 matcha-iced = { git = "https://github.com/NickelWenzel/matcha", default-features = false, features = ["tree-sitter"] }
 matcha-core = { git = "https://github.com/NickelWenzel/matcha", default-features = false }
 tree-sitter-rust = "0.24"
