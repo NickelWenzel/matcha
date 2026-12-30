@@ -371,7 +371,13 @@ in the browser, where `scratch` talks to the demo server.
 The web has no system fonts, so on wasm32 the editor defaults to the bundled Fira
 Code (`FIRA_CODE_FONT`),
 ligatures included, and `required_fonts()` contains it. Enable iced's `fira-sans` feature for
-UI text such as the find bar, and `webgl` for browsers without WebGPU.
+UI text such as the find bar.
+
+The example pages draw with WebGPU only. In a browser without it, a line of text
+says so. For those browsers, build an example with `--features webgl`, or enable
+iced's `webgl` feature in your own app. Safari 26 shows iced pages black
+([wgpu issue 10460](https://github.com/gfx-rs/wgpu/issues/10460)). `webgl` doesn't
+help there, because iced prefers WebGPU wherever the browser has it.
 
 There are no threads, so matcha highlights a large document on the UI thread
 instead of the background pool. The LSP client works in the browser over a WebSocket
@@ -387,7 +393,7 @@ the matching `wasm-bindgen` itself):
 ```bash
 cd examples/scratch   # or lsp, minimal, tree_sitter
 eval "$(../../scripts/wasm-cflags.sh)"   # tree-sitter-rust needs the wasm libc headers
-trunk serve
+trunk serve   # add --features webgl for browsers without WebGPU
 ```
 
 `trunk build --release` builds the small page to ship.

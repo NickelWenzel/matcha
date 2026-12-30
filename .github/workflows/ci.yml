@@ -59,6 +59,10 @@ jobs:
       - name: Build for wasm32-unknown-unknown
         run: cargo build --workspace --all-targets --all-features --target wasm32-unknown-unknown
 
+      # The pages as they ship: the build above turns `webgl` on.
+      - name: Build the example pages
+        run: cargo build -p minimal -p tree_sitter -p lsp -p scratch --target wasm32-unknown-unknown
+
       # matcha-lsp with only its WebSocket feature: the workspace build above
       # unifies features across crates, which can hide a missing target gate.
       - name: Build matcha-lsp's browser WebSocket transport alone
