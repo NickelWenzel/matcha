@@ -1,14 +1,14 @@
 //! `scratch` — the development window used to review the editor by eye.
 //!
 //! ```text
-//! cargo run -p matcha-iced --features lsp,tree-sitter --example scratch                              # rust-analyzer on a scratch crate
-//! cargo run -p matcha-iced --features lsp,tree-sitter --example scratch -- path/to/file.rs          # …or on your file
-//! cargo run -p matcha-iced --features lsp,tree-sitter --example scratch -- --capture out.png         # headless PNG
-//! cargo run -p matcha-iced --features lsp,tree-sitter --example scratch -- --capture-folds out.png   # …all folds collapsed
-//! cargo run -p matcha-iced --features lsp,tree-sitter --example scratch -- --capture-find out.png    # …find+replace bar open
-//! cargo run -p matcha-iced --features lsp,tree-sitter --example scratch -- --capture-whitespace out.png  # whitespace marks
-//! cargo run -p matcha-iced --features lsp,tree-sitter --example scratch -- --light --capture out.png # any of these in the light theme
-//! cargo run -p matcha-iced --features lsp,tree-sitter --example scratch -- --large 100               # a 100 MB document
+//! cargo run -p matcha-iced --features lsp,tree-sitter,minimap --example scratch                              # rust-analyzer on a scratch crate
+//! cargo run -p matcha-iced --features lsp,tree-sitter,minimap --example scratch -- path/to/file.rs          # …or on your file
+//! cargo run -p matcha-iced --features lsp,tree-sitter,minimap --example scratch -- --capture out.png         # headless PNG
+//! cargo run -p matcha-iced --features lsp,tree-sitter,minimap --example scratch -- --capture-folds out.png   # …all folds collapsed
+//! cargo run -p matcha-iced --features lsp,tree-sitter,minimap --example scratch -- --capture-find out.png    # …find+replace bar open
+//! cargo run -p matcha-iced --features lsp,tree-sitter,minimap --example scratch -- --capture-whitespace out.png  # whitespace marks
+//! cargo run -p matcha-iced --features lsp,tree-sitter,minimap --example scratch -- --light --capture out.png # any of these in the light theme
+//! cargo run -p matcha-iced --features lsp,tree-sitter,minimap --example scratch -- --large 100               # a 100 MB document
 //! ```
 //!
 //! The editor highlights with tree-sitter. The native window runs rust-analyzer over stdio, so
@@ -23,9 +23,8 @@
 //! `Client::configure`. Ctrl+Shift+W (Cmd+Shift+W) shows or hides the whitespace marks: `·` for
 //! a space, `→` for a tab. Ctrl+Shift+T (Cmd+Shift+T) switches between the dark and the light
 //! theme; `--light` starts in the light one. Ctrl+I (Cmd+I) turns the inlay hints off and on.
-//! With the `minimap` feature the window has a minimap, and Ctrl+Shift+M (Cmd+Shift+M) hides or
-//! shows it. The line under the status shows the server's latest log line. Closing the window
-//! shuts the server down first.
+//! The window has a minimap, and Ctrl+Shift+M (Cmd+Shift+M) hides or shows it. The line under
+//! the status shows the server's latest log line. Closing the window shuts the server down first.
 //!
 //! The captures, `record_showcase` and the browser window use the demo language server
 //! (`shared/demo_server.rs`), which runs in-process on the client's memory transport. It answers
@@ -33,7 +32,8 @@
 //! hover, signature help, F12, F2 rename, Shift+Alt+F formatting, and inlay hints.
 //!
 //! The captures render the editor alone, against the demo server with a frozen clock: every
-//! request it would make is answered before the frame, so a capture is identical on every run.
+//! request it would make is answered before the frame, so a capture is identical on every run on
+//! the same machine.
 //!
 //! `--capture-folds` is the fold-geometry verification harness: it collapses
 //! every collapsible pair before rendering, so a refactor of the fold/display
@@ -185,7 +185,6 @@ pub struct App {
     log: String,
     /// Whether inlay hints show; Ctrl+I flips it.
     hints: bool,
-    #[cfg(feature = "minimap")]
     show_minimap: bool,
     /// Whether the editor draws whitespace marks; Ctrl+Shift+W flips it.
     show_whitespace: bool,
@@ -232,7 +231,6 @@ pub enum Message {
     /// Turn inlay hints off or on.
     ToggleHints,
     /// Hide or show the minimap.
-    #[cfg(feature = "minimap")]
     ToggleMinimap,
     /// Write the document to its file and tell the server.
     #[cfg(not(target_family = "wasm"))]
@@ -319,7 +317,6 @@ impl App {
             status: String::new(),
             log: String::new(),
             hints: true,
-            #[cfg(feature = "minimap")]
             show_minimap: true,
             show_whitespace: false,
             light: false,
@@ -335,17 +332,15 @@ impl App {
     /// The editor every mode shares. It sets no completion, hover or signature provider:
     /// those requests go to the language server.
     fn editor(text: &str, grammar: impl Into<Grammar>) -> CodeEditor {
-        let editor = CodeEditor::new(text)
+        CodeEditor::new(text)
             .language(grammar)
             .line_comment(Some("//"))
             // Rust: `"` strings; char literals off (`'` is also a lifetime marker),
             // so brackets inside a string like `"{:?}"` are not matched/coloured.
             .bracket_lexing(vec![b'"'], None)
             .rename(true)
-            .inlay_hints(true);
-        #[cfg(feature = "minimap")]
-        let editor = editor.minimap(true);
-        editor
+            .inlay_hints(true)
+            .minimap(true)
     }
 
     /// `now` is the instant iced stamps on the message (the app runs through
@@ -418,7 +413,6 @@ impl App {
                 });
                 Task::none()
             }
-            #[cfg(feature = "minimap")]
             Message::ToggleMinimap => {
                 self.show_minimap = !self.show_minimap;
                 self.editor.set_minimap(self.show_minimap);
@@ -557,7 +551,6 @@ fn chord(event: keyboard::Event) -> Option<Message> {
         ("w", true) => Some(Message::ToggleWhitespace),
         ("t", true) => Some(Message::ToggleTheme),
         ("i", false) => Some(Message::ToggleHints),
-        #[cfg(feature = "minimap")]
         ("m", true) => Some(Message::ToggleMinimap),
         #[cfg(not(target_family = "wasm"))]
         ("s", false) => Some(Message::Save),
@@ -1099,7 +1092,6 @@ mod tests {
         };
         assert!(matches!(chord(press("W", Modifiers::COMMAND | Modifiers::SHIFT, false)), Some(Message::ToggleWhitespace)));
         assert!(matches!(chord(press("i", Modifiers::COMMAND, false)), Some(Message::ToggleHints)));
-        #[cfg(feature = "minimap")]
         assert!(matches!(chord(press("M", Modifiers::COMMAND | Modifiers::SHIFT, false)), Some(Message::ToggleMinimap)));
         #[cfg(not(target_family = "wasm"))]
         assert!(matches!(chord(press("s", Modifiers::COMMAND, false)), Some(Message::Save)));
