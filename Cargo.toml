@@ -80,4 +80,3 @@ regex-automata = { opt-level = 3 }
 ropey = { opt-level = 3 }
 syntect = { opt-level = 3 }
 tree-sitter = { opt-level = 3 }
-tree-sitter-rust = { opt-level = 3 }
