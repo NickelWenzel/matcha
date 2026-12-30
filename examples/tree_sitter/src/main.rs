@@ -2,7 +2,7 @@
 //! of a `.sublime-syntax` one.
 //!
 //! ```text
-//! cargo run -p matcha-iced --example tree_sitter --features tree-sitter
+//! cargo run -p tree_sitter
 //! ```
 //!
 //! The grammar is a grammar crate's `LANGUAGE` plus its highlights query; the

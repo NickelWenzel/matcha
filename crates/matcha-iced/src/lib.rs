@@ -16,7 +16,7 @@
 //!   [`subscription`](CodeEditor::subscription)) plus registering
 //!   [`required_fonts`] at startup. Highlighting is coloured at load with no
 //!   scroll needed; the find bar, selection, undo, and folding are on by default.
-//!   See `examples/minimal.rs`.
+//!   See `examples/minimal`.
 //! - [`Editor`] — the low-level *controlled* widget: it renders a `Document` and
 //!   emits semantic [`Action`]s the application applies by hand. Full control,
 //!   all the plumbing on you.

@@ -5328,7 +5328,7 @@ mod tests {
         doc.fold_at_carets(false); // collapse every block
         doc.select_all(); // the doc-spanning Ctrl+A selection
 
-        // Headless one-frame render (mirrors examples/shared/capture.rs): build →
+        // Headless one-frame render (mirrors examples/scratch/src/capture.rs): build →
         // update(RedrawRequested) → draw. `draw` resets the budget, every wash
         // bumps it, so afterwards it holds exactly this frame's visited rows.
         let mut r = headless_renderer();

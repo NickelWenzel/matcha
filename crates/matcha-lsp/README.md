@@ -196,14 +196,14 @@ Enable `matcha-iced`'s `lsp` feature, or `lsp-websocket` for WebSocket. It re-ex
 
 The client sends what these produce. `sync_lsp`, `save_lsp` and `apply_lsp` return
 `update::Applied`, which holds a jump into another document for the host to route, and why the
-update was refused, if it was. `jump` returns the same inside a `Result`. `crates/matcha-iced/examples/lsp`
-wires two tabs to one client against a scripted in-process server, and `examples/scratch` runs
+update was refused, if it was. `jump` returns the same inside a `Result`. `examples/lsp` wires two
+tabs to one client against a scripted in-process server, and `examples/scratch` runs
 rust-analyzer over stdio:
 
 ```bash
-cargo run -p matcha-iced --features lsp --example lsp
-cd crates/matcha-iced && trunk serve --example lsp --features lsp
-cargo run -p matcha-iced --features lsp,tree-sitter,minimap --example scratch
+cargo run -p lsp
+cd examples/lsp && trunk serve
+cargo run -p scratch
 ```
 
 ## Without matcha-iced

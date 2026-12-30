@@ -2,12 +2,12 @@
 //! [`matcha_iced::CodeEditor`] tier: a grammar and the three wires.
 //!
 //! ```text
-//! cargo run -p matcha-iced --example minimal
+//! cargo run -p minimal
 //! ```
 //!
 //! Everything else — syntax highlighting (coloured at load, no scroll needed),
 //! the find bar (Ctrl+F / Ctrl+H), selection, undo, folding — is on by default.
-//! `scratch.rs` builds on the same widget with a language server.
+//! `scratch` builds on the same widget with a language server.
 
 use iced::time::Instant;
 use iced::{Element, Subscription, Task};
@@ -31,7 +31,7 @@ impl App {
     fn new() -> Self {
         // The grammar is host-supplied (matcha-core ships none); the theme
         // defaults to the bundled Matcha Dark, so `.language(..)` alone colours.
-        let grammar = SyntaxDef::from_sublime_syntax(include_str!("assets/rust.sublime-syntax"))
+        let grammar = SyntaxDef::from_sublime_syntax(include_str!("../../assets/rust.sublime-syntax"))
             .expect("bundled Rust grammar parses");
         let source = "fn main() {\n    // edit me — highlighting is on at load\n    println!(\"hello, matcha\");\n}\n";
         Self { editor: CodeEditor::new(source).language(grammar) }

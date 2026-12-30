@@ -1,14 +1,14 @@
 //! `scratch` — the development window used to review the editor by eye.
 //!
 //! ```text
-//! cargo run -p matcha-iced --features lsp,tree-sitter,minimap --example scratch                              # rust-analyzer on a scratch crate
-//! cargo run -p matcha-iced --features lsp,tree-sitter,minimap --example scratch -- path/to/file.rs          # …or on your file
-//! cargo run -p matcha-iced --features lsp,tree-sitter,minimap --example scratch -- --capture out.png         # headless PNG
-//! cargo run -p matcha-iced --features lsp,tree-sitter,minimap --example scratch -- --capture-folds out.png   # …all folds collapsed
-//! cargo run -p matcha-iced --features lsp,tree-sitter,minimap --example scratch -- --capture-find out.png    # …find+replace bar open
-//! cargo run -p matcha-iced --features lsp,tree-sitter,minimap --example scratch -- --capture-whitespace out.png  # whitespace marks
-//! cargo run -p matcha-iced --features lsp,tree-sitter,minimap --example scratch -- --light --capture out.png # any of these in the light theme
-//! cargo run -p matcha-iced --features lsp,tree-sitter,minimap --example scratch -- --large 100               # a 100 MB document
+//! cargo run -p scratch                              # rust-analyzer on a scratch crate
+//! cargo run -p scratch -- path/to/file.rs          # …or on your file
+//! cargo run -p scratch -- --capture out.png         # headless PNG
+//! cargo run -p scratch -- --capture-folds out.png   # …all folds collapsed
+//! cargo run -p scratch -- --capture-find out.png    # …find+replace bar open
+//! cargo run -p scratch -- --capture-whitespace out.png  # whitespace marks
+//! cargo run -p scratch -- --light --capture out.png # any of these in the light theme
+//! cargo run -p scratch -- --large 100               # a 100 MB document
 //! ```
 //!
 //! The editor highlights with tree-sitter. The native window runs rust-analyzer over stdio, so
@@ -27,7 +27,7 @@
 //! the status shows the server's latest log line. Closing the window shuts the server down first.
 //!
 //! The captures, `record_showcase` and the browser window use the demo language server
-//! (`shared/demo_server.rs`), which runs in-process on the client's memory transport. It answers
+//! (`examples/demo_server`), which runs in-process on the client's memory transport. It answers
 //! from the document's text: an error on each `FIXME` and a warning on each `TODO`, completion,
 //! hover, signature help, F12, F2 rename, Shift+Alt+F formatting, and inlay hints.
 //!
@@ -51,10 +51,7 @@
 // keep the console so panics and the `--capture` messages stay visible.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-#[path = "shared/capture.rs"]
 mod capture;
-#[path = "shared/demo_server.rs"]
-mod demo_server;
 
 use iced::futures::{FutureExt, StreamExt};
 use iced::keyboard::{self, Key};
@@ -303,7 +300,7 @@ impl App {
 
     /// `text` with the syntect grammar and no language server: the `--large` stress case.
     pub fn large(text: &str) -> Self {
-        let grammar = SyntaxDef::from_sublime_syntax(include_str!("assets/rust.sublime-syntax"))
+        let grammar = SyntaxDef::from_sublime_syntax(include_str!("../../assets/rust.sublime-syntax"))
             .expect("bundled Rust grammar parses");
         let mut app = Self::with(Self::editor(text, grammar), None);
         app.status = "no language server".to_owned();
