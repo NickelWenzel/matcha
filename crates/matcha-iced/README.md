@@ -441,8 +441,8 @@ What happens when you leave one out:
 
 ### Profiles
 
-Cargo takes profiles from your workspace only, never from a library. These are
-matcha's own, to copy into your root `Cargo.toml`:
+Cargo takes profiles from your workspace only, never from a library. These come
+from matcha's own, to copy into your root `Cargo.toml`:
 
 ```toml
 # Backtraces keep file and line. For a debugger, `CARGO_PROFILE_DEV_DEBUG=full` brings variables back.
