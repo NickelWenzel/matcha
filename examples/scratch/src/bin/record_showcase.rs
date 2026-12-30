@@ -16,7 +16,7 @@
 //!
 //! Run:
 //! ```text
-//! cargo run -p scratch --bin record_showcase --release -- docs/showcase.gif
+//! cargo run -p scratch --features capture --bin record_showcase --release -- docs/showcase.gif
 //! ```
 //!
 //! `--light` after the path records it in the light theme.

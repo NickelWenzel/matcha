@@ -8,17 +8,22 @@ default-run = "scratch"
 
 [[bin]]
 name = "record_showcase"
+required-features = ["capture"]
 # It includes main.rs, whose tests already run in the `scratch` binary.
 test = false
 
+[features]
+# The `--capture*` flags and the `record_showcase` recorder: frames drawn without a window.
+capture = ["dep:gif", "dep:iced_runtime", "dep:png", "iced/thread-pool"]
+
 [dependencies]
 demo_server.workspace = true
-gif = "0.13"
+gif = { version = "0.13", optional = true }
 iced = { workspace = true, features = ["wgpu", "crisp", "web-colors"] }
-iced_runtime.workspace = true
+iced_runtime = { workspace = true, optional = true }
 matcha-core.workspace = true
 matcha-iced = { workspace = true, features = ["lsp", "minimap", "syntect", "tree-sitter"] }
-png = "0.17"
+png = { version = "0.17", optional = true }
 serde_json = "1"
 tree-sitter-rust.workspace = true
 

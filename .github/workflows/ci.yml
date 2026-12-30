@@ -102,6 +102,14 @@ jobs:
       - name: Clippy, all features (no warnings)
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
 
+      # `--all-features` never compiles the examples without `capture`…
+      - name: Clippy, examples as they run (no warnings)
+        run: cargo clippy -p minimal -p tree_sitter -p lsp -p scratch --all-targets -- -D warnings
+
+      # …and draws the captures with iced's fallback renderer, not plain wgpu.
+      - name: Clippy, scratch's captures (no warnings)
+        run: cargo clippy -p scratch --all-targets --features capture -- -D warnings
+
       # The highlight backends are features; lint the builds that drop syntect.
       - name: Clippy, no highlight backend (no warnings)
         run: cargo clippy -p matcha-core -p matcha-iced --all-targets --no-default-features -- -D warnings
