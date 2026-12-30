@@ -2532,7 +2532,6 @@ mod style_tests {
     use iced::advanced::{mouse, renderer, shell};
     use iced::Size;
     use iced_runtime::user_interface::{Cache, UserInterface};
-    use iced_tiny_skia::graphics::Viewport;
 
     use super::*;
 
@@ -2546,7 +2545,7 @@ mod style_tests {
     /// The x of every pixel of `ed`, drawn under `theme`, that is exactly `color`.
     fn columns(ed: &CodeEditor, theme: &Theme, color: Color) -> Vec<u32> {
         let (w, h) = (WIDTH, 300);
-        let mut renderer = iced_renderer::fallback::Renderer::Secondary(iced_tiny_skia::Renderer::new(renderer::Settings::default()));
+        let mut renderer = crate::headless::renderer(renderer::Settings::default());
         let mut ui: UserInterface<'_, Event, Theme, iced::Renderer> =
             UserInterface::build(ed.view(), Size::new(w as f32, h as f32), Cache::new(), &mut renderer);
         let redraw = iced::Event::Window(iced::window::Event::RedrawRequested(Instant::now()));
@@ -2554,10 +2553,7 @@ mod style_tests {
         let headless = iced::window::Headless;
         ui.update(&headless, &shell::Waker::noop(), &[redraw], cursor, &mut renderer, &mut shell::Bus::new());
         ui.draw(&mut renderer, theme, &renderer::Style::default(), cursor);
-        let iced_renderer::fallback::Renderer::Secondary(skia) = &mut renderer else { unreachable!() };
-        let viewport =
-            Viewport::with_physical_size(Size::new(w, h), renderer::Scale { window: 1.0, application: 1.0 });
-        let rgba = iced_tiny_skia::window::compositor::screenshot(skia, &viewport, Color::BLACK);
+        let rgba = renderer::Headless::screenshot(&mut renderer, Size::new(w, h), 1.0, Color::BLACK);
         let shown = rgba.chunks(4).zip(0u32..).filter(|(px, _)| *px == color.into_rgba8());
         shown.map(|(_, at)| at % w).collect()
     }

@@ -5311,7 +5311,7 @@ mod tests {
         // dozen. A change that washes buffer rows through `draw_wash_row` trips
         // this and the in-`draw` debug assert.
         use iced::advanced::{mouse, renderer, shell};
-        use iced::{Font, Pixels, Point as IPoint, Size};
+        use iced::{Point as IPoint, Size};
         use iced_runtime::user_interface::{Cache, UserInterface};
 
         const N: usize = 3000;
@@ -5331,17 +5331,7 @@ mod tests {
         // Headless one-frame render (mirrors examples/shared/capture.rs): build →
         // update(RedrawRequested) → draw. `draw` resets the budget, every wash
         // bumps it, so afterwards it holds exactly this frame's visited rows.
-        iced_tiny_skia::graphics::text::font_system()
-            .write()
-            .expect("font system lock")
-            .load_font(std::borrow::Cow::Borrowed(crate::CODICON_FONT));
-        let mut r = iced_renderer::fallback::Renderer::Secondary(
-            iced_tiny_skia::Renderer::new(renderer::Settings {
-                font: Font::default(),
-                text_size: Pixels(14.0),
-                ..renderer::Settings::default()
-            }),
-        );
+        let mut r = headless_renderer();
         let (w, h) = (500.0_f32, 320.0_f32);
         let cursor = mouse::Cursor::Available(IPoint::new(w / 2.0, h / 2.0));
         let element: iced::Element<'_, (), iced::Theme, iced::Renderer> =
@@ -5497,19 +5487,18 @@ mod tests {
         assert_eq!(ed.max_line_px(&rows, 10.0, 20.0, two_rows, 2.0), 200.0 * 10.0);
     }
 
-    /// A headless tiny-skia renderer with the icon font loaded, as the
-    /// draw-budget test sets it up.
+    /// A headless tiny-skia renderer with the icon font loaded.
     fn headless_renderer() -> iced::Renderer {
         use iced::advanced::renderer;
-        iced_tiny_skia::graphics::text::font_system()
+        iced::advanced::graphics::text::font_system()
             .write()
             .expect("font system lock")
             .load_font(std::borrow::Cow::Borrowed(crate::CODICON_FONT));
-        iced_renderer::fallback::Renderer::Secondary(iced_tiny_skia::Renderer::new(renderer::Settings {
+        crate::headless::renderer(renderer::Settings {
             font: Font::default(),
             text_size: Pixels(14.0),
             ..renderer::Settings::default()
-        }))
+        })
     }
 
     /// What one `pump_editor` call left: the published actions, the widget

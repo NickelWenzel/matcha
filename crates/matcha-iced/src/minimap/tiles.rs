@@ -253,10 +253,9 @@ fn ink(c: char) -> [u8; 2] {
 mod tests {
     use super::super::Scroll;
     use super::*;
-    use iced::advanced::renderer::{Scale, Settings};
+    use iced::advanced::renderer::{Headless, Settings};
     use iced::{Color, Size};
     use matcha_core::{Diagnostic, FindQuery, Granularity};
-    use iced_tiny_skia::graphics::Viewport;
 
     fn map(scale: f32, top: f64, doc: &Document) -> Minimap {
         // The right edge isn't on a physical pixel at a fractional scale.
@@ -276,14 +275,11 @@ mod tests {
         for scale in [1.0f32, 1.25, 1.5, 2.0] {
             for top in [0.0, 0.4, 61.0, 200.0, 393.0] {
                 let map = map(scale, top, &doc);
-                let mut skia = iced_tiny_skia::Renderer::new(Settings::default());
-                skia.reset(Rectangle::INFINITE);
-                let mut renderer = iced_renderer::fallback::Renderer::Secondary(skia);
+                let mut renderer = crate::headless::renderer(Settings::default());
+                renderer.reset(Rectangle::INFINITE);
                 Tiles::default().draw(&mut renderer, &map, &doc, &style);
-                let iced_renderer::fallback::Renderer::Secondary(skia) = &mut renderer else { unreachable!() };
                 let size = Size::new((187.0 * scale) as u32, (160.0 * scale) as u32);
-                let viewport = Viewport::with_physical_size(size, Scale { window: 1.0, application: scale });
-                let shot = iced_tiny_skia::window::compositor::screenshot(skia, &viewport, Color::BLACK);
+                let shot = Headless::screenshot(&mut renderer, size, scale, Color::BLACK);
 
                 let left = (map.bounds.x * scale).round() as u32;
                 let tiles: Vec<_> = (0..7).map(|t| paint(&lines(&doc, t, &style), style.text.into_rgba8(), map.cell)).collect();
@@ -313,8 +309,7 @@ mod tests {
         let mut doc = Document::new(&"abc\n".repeat(400)).expect("doc fits");
         let mut tiles = Tiles::default();
         let mut draw = |doc: &Document, top| {
-            let mut renderer =
-                iced_renderer::fallback::Renderer::Secondary(iced_tiny_skia::Renderer::new(Settings::default()));
+            let mut renderer = crate::headless::renderer(Settings::default());
             tiles.draw(&mut renderer, &map(1.0, top, doc), doc, &Style::dark());
             let id = |tile| tiles.0.get(&tile).map(|(_, handle)| handle.id());
             (id(0), id(1))

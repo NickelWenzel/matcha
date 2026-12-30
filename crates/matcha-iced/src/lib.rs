@@ -98,6 +98,8 @@ pub mod code_editor;
 mod comment_marker;
 pub mod editor;
 mod geo;
+#[cfg(test)]
+mod headless;
 #[cfg(feature = "syntect")]
 mod highlight_pool;
 pub mod keymap;
