@@ -10,7 +10,7 @@
 //! `scratch` builds on the same widget with a language server.
 
 use iced::time::Instant;
-use iced::{Element, Subscription, Task};
+use iced::{Element, Subscription, Task, Theme};
 
 use matcha_core::SyntaxDef;
 use matcha_iced::{CodeEditor, Event};
@@ -57,7 +57,8 @@ fn main() -> iced::Result {
     // `timed` hands `update` each message's instant, which the editor's find
     // debounce runs on.
     let app = iced::application::timed(App::new, App::update, App::subscription, App::view)
-        .title("matcha — minimal");
+        .title("matcha — minimal")
+        .theme(Theme::Dark);
     // Register the fonts the widget needs (fold chevrons + find-bar icons).
     app.fonts(matcha_iced::required_fonts().iter().copied()).run()
 }

@@ -46,6 +46,18 @@
 //! }
 //! ```
 //!
+//! # iced's features
+//!
+//! This crate turns on no renderer, executor or window backend. The app names them in its own
+//! `iced` entry. `x11` and `wayland` are the Linux window backends:
+//!
+//! ```toml
+//! iced = { version = "0.15.0-dev", default-features = false, features = ["wgpu", "crisp", "web-colors", "thread-pool", "x11", "wayland"] }
+//! ```
+//!
+//! Add `linux-theme-detection` if the app follows the system theme. Without it, iced's default
+//! theme on Linux is always light.
+//!
 //! # Highlighting
 //!
 //! [`CodeEditor::language`] takes either backend's grammar, and the cargo

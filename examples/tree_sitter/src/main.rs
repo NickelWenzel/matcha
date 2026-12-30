@@ -11,7 +11,7 @@
 //! first: tree-sitter-rust's C needs the wasm libc headers.
 
 use iced::time::Instant;
-use iced::{Element, Subscription, Task};
+use iced::{Element, Subscription, Task, Theme};
 
 use matcha_core::TreeSitterDef;
 use matcha_iced::{CodeEditor, Event};
@@ -56,7 +56,8 @@ fn main() -> iced::Result {
     // `timed` hands `update` each message's instant, which the editor's find
     // debounce runs on.
     let app = iced::application::timed(App::new, App::update, App::subscription, App::view)
-        .title("matcha — tree-sitter");
+        .title("matcha — tree-sitter")
+        .theme(Theme::Dark);
     // Register the fonts the widget needs (fold chevrons + find-bar icons).
     app.fonts(matcha_iced::required_fonts().iter().copied()).run()
 }
