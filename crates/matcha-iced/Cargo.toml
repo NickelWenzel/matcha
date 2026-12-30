@@ -44,11 +44,8 @@ tree-sitter = ["matcha-core/tree-sitter"]
 minimap = ["iced/image-without-codecs"]
 
 [dev-dependencies]
-# Headless render-to-PNG for self-validation screenshots: construct a real
-# `iced::Renderer` (fallback::Renderer::Secondary over tiny-skia) with no window
-# or GPU and rasterize one frame. Available to examples + tests.
-iced_renderer = { version = "0.15.0-dev", default-features = false }
-iced_tiny_skia = { version = "0.15.0-dev", default-features = false }
+# Headless render-to-PNG for self-validation screenshots: drive a real user
+# interface with no window and rasterize one frame. Available to examples + tests.
 iced_runtime = { version = "0.15.0-dev", default-features = false }
 png = "0.17"
 # Pure-Rust GIF encoder for the headless showcase recorder (record_showcase).

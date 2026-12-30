@@ -2047,9 +2047,7 @@ version = "0.4.0"
 dependencies = [
  "gif",
  "iced",
- "iced_renderer",
  "iced_runtime",
- "iced_tiny_skia",
  "matcha-core",
  "matcha-lsp",
  "png 0.17.16",
