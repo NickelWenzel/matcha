@@ -5,9 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>matcha</title>
     <base data-trunk-public-url />
-    <style>html, body { margin: 0; height: 100%; overflow: hidden; }</style>
+    <style>
+        html, body { margin: 0; height: 100%; overflow: hidden; }
+        p { position: absolute; inset: 0; z-index: -1; margin: auto; height: 3em; text-align: center; font-family: sans-serif; }
+    </style>
 </head>
 <body>
+<p>Loading. If this text stays, WebGPU is missing. It needs a supporting browser, and HTTPS or localhost.</p>
 <link data-trunk rel="rust" href="Cargo.toml" data-bin="tree_sitter"
       data-cargo-profile-dev="web-dev" data-cargo-profile-release="web" data-wasm-opt="z" />
 </body>

@@ -15,6 +15,8 @@ test = false
 [features]
 # The `--capture*` flags and the `record_showcase` recorder: frames drawn without a window.
 capture = ["dep:gif", "dep:iced_runtime", "dep:png", "iced/thread-pool"]
+# Draws through WebGL where the browser has no WebGPU. Adds 1.3 MB to the page.
+webgl = ["iced/webgl"]
 
 [dependencies]
 demo_server.workspace = true
@@ -31,7 +33,7 @@ tree-sitter-rust.workspace = true
 iced = { workspace = true, features = ["thread-pool", "x11", "wayland"] }
 
 [target.'cfg(target_family = "wasm")'.dependencies]
-iced = { workspace = true, features = ["fira-sans", "webgl"] }
+iced = { workspace = true, features = ["fira-sans"] }
 
 [package.metadata.trunk.watch]
 watch = [".", "../../crates", "../assets", "../demo_server"]

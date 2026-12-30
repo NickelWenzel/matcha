@@ -5,6 +5,10 @@ edition.workspace = true
 license.workspace = true
 publish = false
 
+[features]
+# Draws through WebGL where the browser has no WebGPU. Adds 1.3 MB to the page.
+webgl = ["iced/webgl"]
+
 [dependencies]
 iced = { workspace = true, features = ["wgpu", "crisp", "web-colors"] }
 matcha-core.workspace = true
@@ -14,7 +18,7 @@ matcha-iced = { workspace = true, features = ["syntect"] }
 iced = { workspace = true, features = ["thread-pool", "x11", "wayland"] }
 
 [target.'cfg(target_family = "wasm")'.dependencies]
-iced = { workspace = true, features = ["fira-sans", "webgl"] }
+iced = { workspace = true, features = ["fira-sans"] }
 
 [package.metadata.trunk.watch]
 watch = [".", "../../crates", "../assets"]
