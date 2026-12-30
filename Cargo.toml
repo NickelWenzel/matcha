@@ -44,6 +44,17 @@ iced_runtime = { git = "https://github.com/iced-rs/iced", rev = "10e9b995eb5af74
 [profile.dev]
 debug = "line-tables-only"
 
+# The tests spend most of their time in these. Built once, so edits don't get slower.
+[profile.dev.package]
+cosmic-text = { opt-level = 3 }
+fancy-regex = { opt-level = 3 }
+memchr = { opt-level = 3 }
+regex-automata = { opt-level = 3 }
+ropey = { opt-level = 3 }
+syntect = { opt-level = 3 }
+tree-sitter = { opt-level = 3 }
+tree-sitter-rust = { opt-level = 3 }
+
 # A web page while editing. wasm-bindgen's time grows with the number of functions, and optimized
 # dependencies have less than half as many.
 [profile.web-dev]
