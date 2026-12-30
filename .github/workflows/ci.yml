@@ -22,9 +22,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       # Unit, integration (a headless iced runtime — no window or GPU needed),
-      # and the compiled doc examples.
-      - name: Test workspace
-        run: cargo test --workspace
+      # and the compiled doc examples. The crates are named because
+      # `--workspace` would turn on every feature an example uses.
+      - name: Test the libraries (default features)
+        run: cargo test -p matcha-core -p matcha-lsp -p matcha-iced
 
       # The `lsp` feature's glue and its tests compile only with it.
       - name: Test workspace (all features)
@@ -95,7 +96,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: Clippy (no warnings)
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy -p matcha-core -p matcha-lsp -p matcha-iced --all-targets -- -D warnings
 
       # The glue is `cfg(feature = "lsp")`: lint it too.
       - name: Clippy, all features (no warnings)
@@ -111,7 +112,7 @@ jobs:
       # Missing docs and broken intra-doc links are denied at the crate level;
       # this catches every other rustdoc warning.
       - name: Docs build clean
-        run: cargo doc --no-deps --workspace
+        run: cargo doc --no-deps -p matcha-core -p matcha-lsp -p matcha-iced
         env:
           RUSTDOCFLAGS: -D warnings
 
