@@ -475,8 +475,8 @@ ropey = { opt-level = 3 }
 syntect = { opt-level = 3 }
 ```
 
-Name only crates your app has. With the `tree-sitter` feature, add `tree-sitter` and
-each of your grammar crates at `opt-level = 3`. Without `syntect`, drop `syntect` and
+Name only crates your app has. With the `tree-sitter` feature, add `tree-sitter`
+at `opt-level = 3`. Without `syntect`, drop `syntect` and
 `fancy-regex`.
 
 Trunk picks the two web profiles from your `index.html`, so `trunk serve` and
