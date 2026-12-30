@@ -1,14 +1,14 @@
 //! `scratch` — the development window used to review the editor by eye.
 //!
 //! ```text
-//! cargo run -p scratch                              # rust-analyzer on a scratch crate
-//! cargo run -p scratch -- path/to/file.rs          # …or on your file
-//! cargo run -p scratch -- --capture out.png         # headless PNG
-//! cargo run -p scratch -- --capture-folds out.png   # …all folds collapsed
-//! cargo run -p scratch -- --capture-find out.png    # …find+replace bar open
-//! cargo run -p scratch -- --capture-whitespace out.png  # whitespace marks
-//! cargo run -p scratch -- --light --capture out.png # any of these in the light theme
-//! cargo run -p scratch -- --large 100               # a 100 MB document
+//! cargo run -p scratch                                                     # rust-analyzer on a scratch crate
+//! cargo run -p scratch -- path/to/file.rs                                  # …or on your file
+//! cargo run -p scratch --features capture -- --capture out.png             # headless PNG
+//! cargo run -p scratch --features capture -- --capture-folds out.png       # …all folds collapsed
+//! cargo run -p scratch --features capture -- --capture-find out.png        # …find+replace bar open
+//! cargo run -p scratch --features capture -- --capture-whitespace out.png  # whitespace marks
+//! cargo run -p scratch --features capture -- --light --capture out.png     # any of these in the light theme
+//! cargo run -p scratch -- --large 100                                      # a 100 MB document
 //! ```
 //!
 //! The editor highlights with tree-sitter. The native window runs rust-analyzer over stdio, so
@@ -33,7 +33,7 @@
 //!
 //! The captures render the editor alone, against the demo server with a frozen clock: every
 //! request it would make is answered before the frame, so a capture is identical on every run on
-//! the same machine.
+//! the same machine. They and `record_showcase` need the `capture` feature.
 //!
 //! `--capture-folds` is the fold-geometry verification harness: it collapses
 //! every collapsible pair before rendering, so a refactor of the fold/display
@@ -51,6 +51,7 @@
 // keep the console so panics and the `--capture` messages stay visible.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(feature = "capture")]
 mod capture;
 
 use iced::futures::{FutureExt, StreamExt};
@@ -59,7 +60,7 @@ use iced::time::Instant;
 use iced::widget::{column, container, text, Row};
 use iced::{Element, Fill, Subscription, Task, Theme};
 
-use matcha_core::{Grammar, Granularity, SyntaxDef, TreeSitterDef};
+use matcha_core::{Grammar, SyntaxDef, TreeSitterDef};
 use matcha_iced::{lsp, Action, CodeEditor, Event};
 
 /// The `--large <MB>` corpus, generated in `main` before the app starts.
@@ -151,24 +152,6 @@ fn main() {
 "#
     .to_string()
 }
-
-/// The `--capture-whitespace` document: every way whitespace lands in a row.
-/// `fold_all` collapses both bracket pairs, so marks sit on the block header's
-/// `} // end` tail and on both sides of the inline `[ … ]` chip.
-const WHITESPACE_SAMPLE: &str = concat!(
-    "// Whitespace marks: a dot per space, an arrow per tab.\n",
-    "\tafter 0 cells\n",
-    "a\tafter 1 cell\n",
-    "ab\tafter 2 cells\n",
-    "abc\tafter 3 cells\n",
-    "let  spaced   out    = 4;\n",
-    "let trailing = 1;   \n",
-    "fn folded() {\n",
-    "    let hidden = 2;\n",
-    "} // end  \n",
-    "let list = [1,  2,\t3];  \n",
-    "\t \tmixed \t indent\n",
-);
 
 
 /// The demo application: one [`CodeEditor`] and, except for `--large`, the language server
@@ -833,33 +816,9 @@ mod native {
     }
 }
 
-/// The app a capture renders, at `now`: `--large`'s corpus without a server, else the demo
-/// server on `text`, with the stream [`App::settle`] needs.
-fn headless(text: &str, now: Instant) -> (App, Option<lsp::client::Events>) {
-    match LARGE_DOC.get() {
-        Some(large) => (App::large(large), None),
-        None => {
-            let (app, events) = App::demo(text, now);
-            (app, Some(events))
-        }
-    }
-}
-
 /// Whether `--light` was passed.
 fn light_requested() -> bool {
     std::env::args().any(|arg| arg == "--light")
-}
-
-/// Settle `app` and render its editor to `path`.
-fn capture(mut app: App, events: Option<lsp::client::Events>, now: Instant, path: &str) {
-    if let Some(mut events) = events {
-        app.settle(&mut events, now);
-    }
-    if light_requested() {
-        let _ = app.update(Message::ToggleTheme, now);
-    }
-    let (w, h) = capture::render_to_png(app.editor_view(), 900, 560, &app.theme(), &[], path);
-    eprintln!("captured {w}x{h} -> {path}");
 }
 
 /// Opens the window titled `title` on the app `boot` makes.
@@ -891,60 +850,13 @@ fn main() -> iced::Result {
         let mb: usize = args.get(i + 1).and_then(|s| s.parse().ok()).unwrap_or(10);
         let _ = LARGE_DOC.set(gen_large(mb));
     }
-    // Headless: no iced runtime stamps the messages, so one fixed instant
-    // stands in for all of them.
-    let now = Instant::now();
-    if let Some(i) = args.iter().position(|a| a == "--capture") {
-        let path = args.get(i + 1).map_or("scratch.png", String::as_str);
-        let (app, events) = headless(&long_sample(), now);
-        capture(app, events, now, path);
-        return Ok(());
+    #[cfg(not(feature = "capture"))]
+    if args.iter().any(|arg| arg.starts_with("--capture")) {
+        eprintln!("scratch: the captures need `--features capture`");
+        std::process::exit(2);
     }
-    // Fold-geometry verification harness (see the module doc): collapse every
-    // collapsible pair, then render one frame — maximal fold geometry on screen.
-    if let Some(i) = args.iter().position(|a| a == "--capture-folds") {
-        let path = args.get(i + 1).map_or("scratch-folds.png", String::as_str);
-        let (mut app, events) = headless(&long_sample(), now);
-        app.editor.fold_all();
-        capture(app, events, now, path);
-        return Ok(());
-    }
-    // Find+replace layout harness (see the module doc): open the bar with the
-    // replace row expanded over a live query and an active match, then render one
-    // frame — chevron, both inputs, the match count, and every button on screen.
-    if let Some(i) = args.iter().position(|a| a == "--capture-find") {
-        let path = args.get(i + 1).map_or("scratch-find.png", String::as_str);
-        let (mut app, events) = headless(&long_sample(), now);
-        let ev = |e| Message::Editor(e);
-        let _ = app.update(ev(Event::OpenReplace), now); // find + the replace row out
-        let _ = app.update(ev(Event::FindQuery("self".into())), now);
-        let _ = app.update(ev(Event::ReplaceText("this".into())), now);
-        // Latch two of the three options, so both the engaged and the resting
-        // toggle style are on screen to compare.
-        let _ = app.update(ev(Event::ToggleCase), now);
-        let _ = app.update(ev(Event::ToggleWholeWord), now);
-        let _ = app.update(ev(Event::TogglePreserveCase), now); // latch the replace box's AB
-        // Scope find to a block of the sample, so the scope wash + its latched
-        // toggle are on screen too.
-        let _ = app.update(ev(Event::Editor(Action::DragSelect {
-            granularity: Granularity::Char,
-            origin: 0,
-            head: 600,
-        })), now);
-        let _ = app.update(ev(Event::ToggleFindInSelection), now);
-        let _ = app.update(ev(Event::FindNext), now); // activate a match ⇒ a real "N of M"
-        capture(app, events, now, path);
-        return Ok(());
-    }
-
-    // Whitespace-mark harness (see the module doc): the dedicated sample with
-    // every pair folded and the marks on.
-    if let Some(i) = args.iter().position(|a| a == "--capture-whitespace") {
-        let path = args.get(i + 1).map_or("scratch-whitespace.png", String::as_str);
-        let (mut app, events) = App::demo(WHITESPACE_SAMPLE, now);
-        app.editor.fold_all();
-        let _ = app.update(Message::ToggleWhitespace, now);
-        capture(app, Some(events), now, path);
+    #[cfg(feature = "capture")]
+    if capture::run(&args) {
         return Ok(());
     }
 
