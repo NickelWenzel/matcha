@@ -12,7 +12,7 @@ headless editing engine plus an `iced::advanced::Widget` that renders it.
 ![The matcha editor: syntax highlighting, multi-cursor rename, find and replace with match navigation and replace-all, code folding, and language-server features (inlay hints, hover, completion, signature help, diagnostics, goto definition and rename), then the whitespace marks](https://raw.githubusercontent.com/NickelWenzel/matcha/master/docs/showcase.gif)
 
 <sub>The demo renders itself headlessly, with no external tools, and every run on the same machine gives the same recording:
-`cargo run -p matcha-iced --features lsp,tree-sitter --example record_showcase --release -- docs/showcase.gif`</sub>
+`cargo run -p matcha-iced --features lsp,tree-sitter,minimap --example record_showcase --release -- docs/showcase.gif`</sub>
 
 There are three crates:
 
@@ -330,9 +330,8 @@ leave. `Style::minimap` holds the slider's colors.
 
 ```bash
 cargo run -p matcha-iced --example minimal   # the CodeEditor quick start above
-cargo run -p matcha-iced --features lsp,tree-sitter --example scratch   # rust-analyzer, on a scratch crate
-cargo run -p matcha-iced --features lsp,tree-sitter --example scratch -- path/to/file.rs   # …or on your file
-cargo run -p matcha-iced --features lsp,tree-sitter,minimap --example scratch   # …with the minimap
+cargo run -p matcha-iced --features lsp,tree-sitter,minimap --example scratch   # rust-analyzer, on a scratch crate
+cargo run -p matcha-iced --features lsp,tree-sitter,minimap --example scratch -- path/to/file.rs   # …or on your file
 cargo run -p matcha-iced --features tree-sitter --example tree_sitter   # the quick start with a tree-sitter grammar
 cargo run -p matcha-iced --features lsp --example lsp   # two tabs on a scripted language server
 ```
@@ -350,8 +349,8 @@ when the window closes.
 Ctrl+S (Cmd+S on macOS) saves, which also refreshes rust-analyzer's `cargo check`
 diagnostics. The button by the status line turns check-on-save off and on. Ctrl+I
 toggles the inlay hints, Ctrl+Shift+W the whitespace marks, and Ctrl+Shift+T
-switches between the dark and the light theme. With the `minimap` feature,
-Ctrl+Shift+M shows or hides the map.
+switches between the dark and the light theme. Ctrl+Shift+M shows
+or hides the map.
 
 `lsp` shows the traffic panel next to the editor. Press F12 on `greet` to jump to
 its definition, F2 to rename it across both files, or Shift+Alt+F to format. Its
@@ -385,7 +384,7 @@ cd crates/matcha-iced
 trunk serve --example minimal
 trunk serve --example lsp --features lsp
 eval "$(../../scripts/wasm-cflags.sh)"   # tree-sitter-rust needs the wasm libc headers
-trunk serve --example scratch --features lsp,tree-sitter
+trunk serve --example scratch --features lsp,tree-sitter,minimap
 ```
 
 `trunk build --release`, with the same flags, builds the small page to ship.

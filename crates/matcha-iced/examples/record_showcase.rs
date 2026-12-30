@@ -16,7 +16,7 @@
 //!
 //! Run:
 //! ```text
-//! cargo run -p matcha-iced --features lsp,tree-sitter --example record_showcase --release -- docs/showcase.gif
+//! cargo run -p matcha-iced --features lsp,tree-sitter,minimap --example record_showcase --release -- docs/showcase.gif
 //! ```
 //!
 //! `--light` after the path records it in the light theme.
@@ -268,6 +268,8 @@ fn main() {
     // every run.
     let now = Instant::now();
     let (mut app, mut lsp_events) = App::demo(&scratch::long_sample(), now);
+    // The recording is too narrow for the map.
+    let _ = app.update(Message::ToggleMinimap, now);
     if std::env::args().any(|arg| arg == "--light") {
         let _ = app.update(Message::ToggleTheme, now);
     }
