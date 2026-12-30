@@ -98,6 +98,9 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-shear@1.14.1
 
       - name: Clippy (no warnings)
         run: cargo clippy -p matcha-core -p matcha-lsp -p matcha-iced --all-targets -- -D warnings
@@ -166,6 +169,27 @@ jobs:
             out=$(cargo tree -p "$c" --no-default-features --features tree-sitter -e normal --prefix none) || exit 1
             if grep -q '^syntect ' <<<"$out"; then
               echo "$c pulls in syntect without the syntect feature"
+              exit 1
+            fi
+          done
+
+      - name: No unused dependencies
+        run: cargo shear
+
+      # The apps draw with wgpu. The plain `tiny-skia` crate is fine: winit draws window frames with it.
+      # In the browser naga, wgpu-core and wgpu-hal would mean that WebGL is on.
+      - name: Examples have no software renderer and no WebGL
+        shell: bash
+        run: |
+          for app in minimal tree_sitter lsp scratch; do
+            out=$(cargo tree -p "$app" --target all -e normal --prefix none) || exit 1
+            if grep -q '^iced_tiny_skia ' <<<"$out"; then
+              echo "$app contains iced's software renderer"
+              exit 1
+            fi
+            out=$(cargo tree -p "$app" --target wasm32-unknown-unknown -e normal --prefix none) || exit 1
+            if grep -qE '^(naga|wgpu-core|wgpu-hal) ' <<<"$out"; then
+              echo "$app contains WebGL"
               exit 1
             fi
           done
