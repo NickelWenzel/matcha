@@ -398,6 +398,106 @@ trunk serve   # add --features webgl for browsers without WebGPU
 
 `trunk build --release` builds the small page to ship.
 
+The `wasm-bindgen` that Trunk downloads is slower than one compiled on your machine. This
+makes rebuilds about 40 % faster:
+
+```bash
+cargo install wasm-bindgen-cli --version 0.2.108 --locked
+```
+
+The version must match `wasm-bindgen` in your `Cargo.lock`. Otherwise Trunk downloads its
+own without saying so.
+
+## Fast rebuilds and small pages
+
+### iced's features
+
+iced's default features don't fit every app, so turn them off and name the ones you
+need. An app that runs natively and in the browser has three entries:
+
+```toml
+[dependencies]
+iced = { version = "0.15.0-dev", default-features = false, features = ["wgpu", "crisp", "web-colors"] }
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+iced = { version = "0.15.0-dev", default-features = false, features = ["thread-pool", "x11", "wayland"] }
+
+[target.'cfg(target_family = "wasm")'.dependencies]
+iced = { version = "0.15.0-dev", default-features = false, features = ["fira-sans"] }
+```
+
+What happens when you leave one out:
+
+| feature                 | without it                                                                                |
+| ----------------------- | ----------------------------------------------------------------------------------------- |
+| `wgpu`                  | with no other renderer, a dev build draws nothing and a release build stops with an error |
+| `thread-pool`           | without `tokio` or `smol` instead, a native build stops with an error                     |
+| `x11`, `wayland`        | with neither, a Linux build stops: winit calls the platform unsupported                   |
+| `crisp`                 | edges aren't snapped to pixels                                                            |
+| `web-colors`            | colors blend differently                                                                  |
+| `linux-theme-detection` | iced's default theme on Linux is always light                                             |
+| `tiny-skia`             | the app has no fallback on a machine without a GPU                                        |
+| `fira-sans`             | in the browser, labels such as the find bar's match count disappear                       |
+
+### Profiles
+
+Cargo takes profiles from your workspace only, never from a library. These are
+matcha's own, to copy into your root `Cargo.toml`:
+
+```toml
+# Backtraces keep file and line. For a debugger, `CARGO_PROFILE_DEV_DEBUG=full` brings variables back.
+[profile.dev]
+debug = "line-tables-only"
+
+# A web page while editing. wasm-bindgen's time grows with the number of functions, and optimized
+# dependencies have less than half as many.
+[profile.web-dev]
+inherits = "dev"
+debug = false
+
+[profile.web-dev.package."*"]
+opt-level = 1
+
+# A web page as shipped.
+[profile.web]
+inherits = "release"
+opt-level = "z"
+lto = true
+codegen-units = 1
+
+# Highlighting a file takes 1.7 times as long when these are built for size.
+[profile.web.package]
+fancy-regex = { opt-level = 3 }
+matcha-core = { opt-level = 3 }
+memchr = { opt-level = 3 }
+regex-automata = { opt-level = 3 }
+ropey = { opt-level = 3 }
+syntect = { opt-level = 3 }
+```
+
+Name only crates your app has. With the `tree-sitter` feature, add `tree-sitter` and
+each of your grammar crates at `opt-level = 3`. Without `syntect`, drop `syntect` and
+`fancy-regex`.
+
+Trunk picks the two web profiles from your `index.html`, so `trunk serve` and
+`trunk build --release` need no flags:
+
+```html
+<link data-trunk rel="rust" href="Cargo.toml"
+      data-cargo-profile-dev="web-dev" data-cargo-profile-release="web" data-wasm-opt="z" />
+```
+
+### kache
+
+If you compile through [kache](https://github.com/kunobi-ninja/kache), put this in your
+`.cargo/config.toml`. It keeps every workspace crate incremental, where kache would go
+back to its cache every few builds:
+
+```toml
+[env]
+KACHE_PRESERVE_INCREMENTAL = "1"
+```
+
 ## Acknowledgements
 
 matcha began as a fork of [scrive](https://github.com/robbym/scrive) by Robby Madruga.
