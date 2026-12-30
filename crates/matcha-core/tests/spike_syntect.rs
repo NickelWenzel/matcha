@@ -16,7 +16,7 @@
 //!   trait-bound error naming the culprit, and convergence must instead be keyed
 //!   on the resolved end-of-line `SpanStyle` run.
 //!
-//! It is pinned against `syntect` "5" (default-fancy), the same dependency the
+//! It is pinned against `syntect` "5" (regex-fancy), the same dependency the
 //! highlight cache uses, so the result holds for the real code.
 
 use syntect::highlighting::HighlightState;

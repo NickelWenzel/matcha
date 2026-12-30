@@ -95,7 +95,7 @@ mio = { version = "1", default-features = false, features = [
 ], optional = true }
 
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
-wasmtimer = "0.4" # default features, as iced's wasm tree already has them
+wasmtimer = { version = "0.4", default-features = false, features = ["tokio"] }
 web-sys = { version = "0.3", features = [
     "WebSocket",
     "MessageEvent",
@@ -115,10 +115,6 @@ futures = { version = "0.3", default-features = false, features = ["std"] }
 futures = { version = "0.3", default-features = false, features = [
     "std",
     "executor",
-] }
-# The WebSocket test's fake server.
-tungstenite = { version = "0.30", default-features = false, features = [
-    "handshake",
 ] }
 
 [target.'cfg(windows)'.dev-dependencies]

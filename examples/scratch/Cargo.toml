@@ -20,12 +20,12 @@ webgl = ["iced/webgl"]
 
 [dependencies]
 demo_server.workspace = true
-gif = { version = "0.13", optional = true }
+gif = { version = "0.13", default-features = false, features = ["color_quant", "std"], optional = true }
 iced = { workspace = true, features = ["wgpu", "crisp", "web-colors"] }
 iced_runtime = { workspace = true, optional = true }
 matcha-core.workspace = true
 matcha-iced = { workspace = true, features = ["lsp", "minimap", "syntect", "tree-sitter"] }
-png = { version = "0.17", optional = true }
+png = { version = "0.18", optional = true }
 serde_json = "1"
 tree-sitter-rust.workspace = true
 

@@ -35,7 +35,7 @@ autobenches = false
 #               automaton is linear-time by construction. Its own dependencies
 #               are small (regex-automata / regex-syntax / aho-corasick / memchr,
 #               the last already ours), and with the `syntect` feature they are
-#               shared with syntect's `default-fancy`.
+#               shared with syntect's `regex-fancy`.
 #   tree-sitter (optional, `tree-sitter` feature) — the parse-tree highlight
 #               backend: parser, incremental trees, highlights queries. Types
 #               stay OUT of the public API, like syntect's. Its own build
@@ -55,7 +55,7 @@ syntect = ["dep:syntect"]
 tree-sitter = ["dep:tree-sitter", "dep:tree-sitter-language"]
 
 [dependencies]
-syntect = { version = "5", default-features = false, features = ["default-fancy"], optional = true }
+syntect = { version = "5", default-features = false, features = ["parsing", "plist-load", "regex-fancy", "yaml-load"], optional = true }
 memchr = "2"      # find scanning (memmem/memchr2) + test oracles
 thiserror = "2"   # error enums (LoadError, TransactionError)
 regex = "1"       # find's whole-word + regex modes (wrapped; never public)
@@ -66,12 +66,8 @@ tree-sitter-language = { version = "0.1", optional = true }  # `LanguageFn`, the
 [dev-dependencies]
 # criterion: the wall-clock bench harness (op-count canaries live in unit tests;
 # wall-clock lives here). Dev-only — never enters the lib graph, so the
-# cargo-tree GUI gate is unaffected. Its default features pull in rayon, which
-# does not build for wasm32, so wasm gets it without them.
-[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
-criterion = "0.5"
-
-[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+# cargo-tree GUI gate is unaffected. Without its default features: they pull in
+# rayon, which does not build for wasm32, and plotters.
 criterion = { version = "0.5", default-features = false }
 
 # tree-sitter-rust: the grammar the `tree-sitter` feature's tests highlight
@@ -81,9 +77,6 @@ criterion = { version = "0.5", default-features = false }
 # default features only.
 [target.'cfg(not(target_os = "wasi"))'.dev-dependencies]
 tree-sitter-rust.workspace = true
-# tree-sitter itself, named directly only by the `tree_sitter` bench: it
-# routes the C library's allocations through a counting allocator.
-tree-sitter = "0.27"
 
 # Built as a cdylib so CI can instantiate it under node: the tree-sitter
 # backend's wasm smoke test (scripts/wasm-smoke.mjs).
