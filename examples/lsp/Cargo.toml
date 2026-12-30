@@ -1,0 +1,22 @@
+[package]
+name = "lsp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+demo_server.workspace = true
+iced = { workspace = true, features = ["wgpu", "crisp", "web-colors"] }
+matcha-core.workspace = true
+matcha-iced = { workspace = true, features = ["lsp", "syntect"] }
+serde_json = "1"
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+iced = { workspace = true, features = ["thread-pool", "x11", "wayland"] }
+
+[target.'cfg(target_family = "wasm")'.dependencies]
+iced = { workspace = true, features = ["fira-sans", "webgl"] }
+
+[package.metadata.trunk.watch]
+watch = [".", "../../crates", "../assets", "../demo_server"]

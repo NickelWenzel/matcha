@@ -26,7 +26,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{json, Value};
 
-use matcha_iced::lsp;
+use matcha_lsp::lsp_server;
 
 /// The capabilities: incremental sync, every provider the bridge speaks, and byte columns.
 const INITIALIZE: &str = r#"{
@@ -129,7 +129,7 @@ const TYPE_ITEMS: &[&str] = &["struct", "enum"];
 /// The server's state: each document as the client last described it, and its end of the
 /// connection.
 pub struct Scripted {
-    connection: lsp::lsp_server::Connection,
+    connection: lsp_server::Connection,
     documents: BTreeMap<String, Document>,
 }
 
@@ -173,7 +173,7 @@ struct Parameter<'a> {
 
 impl Scripted {
     /// A server on `connection`'s end.
-    pub fn new(connection: lsp::lsp_server::Connection) -> Self {
+    pub fn new(connection: lsp_server::Connection) -> Self {
         Self {
             connection,
             documents: BTreeMap::new(),
@@ -208,7 +208,6 @@ impl Scripted {
     }
 
     /// The text the server holds for `uri`, which is what the client's syncs built.
-    #[cfg(test)]
     pub fn text(&self, uri: &str) -> Option<&str> {
         self.documents
             .get(uri)
@@ -1118,14 +1117,14 @@ fn main() {
 
     /// A server and the client end of its connection, driven by hand.
     struct Wire {
-        client: lsp::lsp_server::Connection,
+        client: lsp_server::Connection,
         server: Scripted,
         next_id: i64,
     }
 
     impl Wire {
         fn new() -> Self {
-            let (client, server) = lsp::lsp_server::Connection::memory();
+            let (client, server) = lsp_server::Connection::memory();
             Self {
                 client,
                 server: Scripted::new(server),

@@ -2,10 +2,7 @@
 //!
 //! Renders one frame of an iced view without a window, with the renderer the
 //! window uses, and writes it to a PNG. That needs a graphics adapter. On a
-//! machine with only OpenGL, set `WGPU_BACKEND=gl`. Lives in `examples/shared/`
-//! (a subdirectory, so cargo does not treat it as a standalone example) and is
-//! pulled into examples via `#[path = "shared/capture.rs"] mod capture;`, so any
-//! example can screenshot its widget for review.
+//! machine with only OpenGL, set `WGPU_BACKEND=gl`.
 
 use std::fs::File;
 use std::io::BufWriter;

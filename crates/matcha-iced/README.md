@@ -12,7 +12,7 @@ matcha began as a fork of [scrive](https://github.com/robbym/scrive) by Robby Ma
 ![The matcha editor: syntax highlighting, multi-cursor rename, find and replace with match navigation and replace-all, code folding, and language-server features (inlay hints, hover, completion, signature help, diagnostics, goto definition and rename), then the whitespace marks](https://raw.githubusercontent.com/NickelWenzel/matcha/master/docs/showcase.gif)
 
 <sub>The demo renders itself headlessly, with no external tools, and every run on the same machine gives the same recording:
-`cargo run -p matcha-iced --features lsp,tree-sitter,minimap --example record_showcase --release -- docs/showcase.gif`</sub>
+`cargo run -p scratch --bin record_showcase --release -- docs/showcase.gif`</sub>
 
 There are three crates:
 
@@ -329,11 +329,11 @@ leave. `Style::minimap` holds the slider's colors.
 ## Examples
 
 ```bash
-cargo run -p matcha-iced --example minimal   # the CodeEditor quick start above
-cargo run -p matcha-iced --features lsp,tree-sitter,minimap --example scratch   # rust-analyzer, on a scratch crate
-cargo run -p matcha-iced --features lsp,tree-sitter,minimap --example scratch -- path/to/file.rs   # …or on your file
-cargo run -p matcha-iced --features tree-sitter --example tree_sitter   # the quick start with a tree-sitter grammar
-cargo run -p matcha-iced --features lsp --example lsp   # two tabs on a scripted language server
+cargo run -p minimal   # the CodeEditor quick start above
+cargo run -p scratch   # rust-analyzer, on a scratch crate
+cargo run -p scratch -- path/to/file.rs   # …or on your file
+cargo run -p tree_sitter   # the quick start with a tree-sitter grammar
+cargo run -p lsp   # two tabs on a scripted language server
 ```
 
 `scratch` is a working editor on rust-analyzer. You can type, select, find
@@ -380,14 +380,12 @@ Serve an example as a web app with [Trunk](https://trunkrs.dev) (it fetches
 the matching `wasm-bindgen` itself):
 
 ```bash
-cd crates/matcha-iced
-trunk serve --example minimal
-trunk serve --example lsp --features lsp
+cd examples/scratch   # or lsp, minimal, tree_sitter
 eval "$(../../scripts/wasm-cflags.sh)"   # tree-sitter-rust needs the wasm libc headers
-trunk serve --example scratch --features lsp,tree-sitter,minimap
+trunk serve
 ```
 
-`trunk build --release`, with the same flags, builds the small page to ship.
+`trunk build --release` builds the small page to ship.
 
 ## License
 

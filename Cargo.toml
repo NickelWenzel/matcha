@@ -1,6 +1,15 @@
 [workspace]
 resolver = "2"
-members = ["crates/matcha-core", "crates/matcha-lsp", "crates/matcha-iced"]
+members = [
+    "crates/matcha-core",
+    "crates/matcha-iced",
+    "crates/matcha-lsp",
+    "examples/demo_server",
+    "examples/lsp",
+    "examples/minimal",
+    "examples/scratch",
+    "examples/tree_sitter",
+]
 
 # Shared metadata.
 [workspace.package]
@@ -10,18 +19,23 @@ license = "MIT"
 readme = "README.md"
 repository = "https://github.com/NickelWenzel/matcha"
 
-# The internal crates, declared once. A release bump edits the `version`s here
-# and nowhere else; each member opts in with `<crate>.workspace = true`.
-# matcha-core's highlight backends are features, and a member can't turn off a
-# workspace dependency's defaults, so the entry turns them off and each member
-# enables the backends it needs.
+# What several members use, declared once. A release bump edits the matcha
+# crates' `version`s here and nowhere else; each member opts in with
+# `<crate>.workspace = true`. A member can't turn off a workspace dependency's
+# defaults, so the entries turn them off and each member enables what it needs:
+# matcha's highlight backends, iced's renderer.
 [workspace.dependencies]
+demo_server = { path = "examples/demo_server" }
+iced = { version = "0.15.0-dev", default-features = false }
+iced_runtime = { version = "0.15.0-dev", default-features = false }
 matcha-core = { path = "crates/matcha-core", version = "0.4.0", default-features = false }
+matcha-iced = { path = "crates/matcha-iced", version = "0.4.0", default-features = false }
 matcha-lsp = { path = "crates/matcha-lsp", version = "0.4.0" }
+tree-sitter-rust = "0.24"
 
-# Track iced's git master. The requirements in matcha-iced are `0.15.0-dev`
-# to match it; the dev-dependency `iced_runtime` is patched to the same source so
-# its types unify with the ones `iced` re-exports.
+# Track iced's git master. The requirements above are `0.15.0-dev`
+# to match it; `iced_runtime` is patched to the same source so its types unify
+# with the ones `iced` re-exports.
 [patch.crates-io]
 iced = { git = "https://github.com/iced-rs/iced", rev = "10e9b995eb5af74dbac08ed62b01971fe7e495b2" }
 iced_runtime = { git = "https://github.com/iced-rs/iced", rev = "10e9b995eb5af74dbac08ed62b01971fe7e495b2" }

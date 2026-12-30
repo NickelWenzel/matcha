@@ -16,12 +16,12 @@
 //!
 //! Run:
 //! ```text
-//! cargo run -p matcha-iced --features lsp,tree-sitter,minimap --example record_showcase --release -- docs/showcase.gif
+//! cargo run -p scratch --bin record_showcase --release -- docs/showcase.gif
 //! ```
 //!
 //! `--light` after the path records it in the light theme.
 
-#[path = "scratch.rs"]
+#[path = "../main.rs"]
 #[allow(dead_code)]
 mod scratch;
 

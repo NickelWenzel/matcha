@@ -1,10 +1,10 @@
 //! `lsp` — two editors on one language-server client, against a scripted server.
 //!
 //! ```text
-//! cargo run -p matcha-iced --features lsp --example lsp
+//! cargo run -p lsp
 //! ```
 //!
-//! The server (`shared/demo_server.rs`) runs in-process on the memory bridge, so there's no
+//! The server (`examples/demo_server`) runs in-process on the memory bridge, so there's no
 //! process to start. It computes its answers from the text the client sent it: diagnostics on
 //! `TODO` and `FIXME`, completion, signature help, hover, goto definition, rename, formatting
 //! and inlay hints. The right-hand panel shows the client's traces. Try:
@@ -25,9 +25,6 @@
 
 // On Windows, a release build is a GUI app with no console window.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-
-#[path = "../shared/demo_server.rs"]
-mod server;
 
 use std::collections::VecDeque;
 
@@ -74,7 +71,7 @@ struct App {
     client: lsp::Client,
     tabs: Vec<Tab>,
     active: tab::Id,
-    server: server::Scripted,
+    server: demo_server::Scripted,
     traffic: Traffic,
     /// Whether inlay hints show; Ctrl+I flips it for every tab.
     hints: bool,
@@ -130,7 +127,7 @@ impl App {
                 editor,
             });
         }
-        let mut server = server::Scripted::new(far);
+        let mut server = demo_server::Scripted::new(far);
         server.step();
         let app = Self {
             client,
@@ -359,7 +356,7 @@ fn uri(text: &str) -> lsp::gen_lsp_types::Uri {
 }
 
 fn rust() -> SyntaxDef {
-    SyntaxDef::from_sublime_syntax(include_str!("../assets/rust.sublime-syntax"))
+    SyntaxDef::from_sublime_syntax(include_str!("../../assets/rust.sublime-syntax"))
         .expect("bundled Rust grammar parses")
 }
 
