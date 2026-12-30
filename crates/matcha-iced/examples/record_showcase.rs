@@ -1,7 +1,7 @@
 //! Deterministic, headless demo recorder for the README GIF.
 //!
-//! Renders the REAL `scratch` editor frame-by-frame with the tiny-skia renderer
-//! — no window, no GPU — while a scripted timeline drives it with genuine
+//! Renders the REAL `scratch` editor frame-by-frame without a window, with the
+//! renderer the window uses, while a scripted timeline drives it with genuine
 //! keyboard events and app messages: multi-cursor editing, find & replace,
 //! folding, the language-server features, and the whitespace marks. The editor talks
 //! to scratch's in-process demo language server, and every beat settles the
@@ -9,7 +9,10 @@
 //! held for its own delay; identical consecutive frames are coalesced. The
 //! frames are encoded straight to an animated GIF with the pure-Rust `gif`
 //! crate, so the recorder needs no external tools. Same script, same GIF, every
-//! run.
+//! run on the same machine.
+//!
+//! It needs a graphics adapter. On a machine with only OpenGL, set
+//! `WGPU_BACKEND=gl`.
 //!
 //! Run:
 //! ```text
@@ -33,7 +36,6 @@ use iced::time::Instant;
 use iced::{Event, Font, Pixels, Point, Size, Theme};
 use iced_runtime::user_interface::{Cache, UserInterface};
 use iced_runtime::{task, Action};
-use iced_tiny_skia::graphics::Viewport;
 
 use scratch::{App, Message};
 use matcha_iced::{Action as EditorAction, Event as CeEvent};
@@ -242,7 +244,7 @@ fn main() {
 
     // Load every font the widget needs (fold chevrons + find-bar icons) into the
     // headless font system, or they render as tofu.
-    let mut fs = iced_tiny_skia::graphics::text::font_system()
+    let mut fs = iced::advanced::graphics::text::font_system()
         .write()
         .expect("font system lock");
     for font in matcha_iced::required_fonts() {
@@ -250,14 +252,14 @@ fn main() {
     }
     drop(fs);
 
-    let mut renderer = iced_renderer::fallback::Renderer::Secondary(
-        iced_tiny_skia::Renderer::new(renderer::Settings {
-            font: Font::default(),
-            text_size: Pixels(14.0),
-            ..renderer::Settings::default()
-        }),
-    );
-    let viewport = Viewport::with_physical_size(Size::new(W, H), renderer::Scale { window: 1.0, application: 1.0 });
+    let settings = renderer::Settings {
+        font: Font::default(),
+        text_size: Pixels(14.0),
+        ..renderer::Settings::default()
+    };
+    let mut renderer =
+        iced::futures::executor::block_on(<iced::Renderer as renderer::Headless>::new(settings, None))
+            .expect("a graphics adapter to render on");
     let logical = Size::new(W as f32, H as f32);
     let cursor = mouse::Cursor::Available(Point::new(W as f32 / 2.0, H as f32 / 2.0));
 
@@ -357,10 +359,12 @@ fn main() {
         app.settle(&mut lsp_events, now);
 
         // Rasterize offscreen.
-        let iced_renderer::fallback::Renderer::Secondary(ts) = &mut renderer else {
-            unreachable!("constructed the tiny-skia variant above");
-        };
-        let rgba = iced_tiny_skia::window::compositor::screenshot(ts, &viewport, theme.palette().background.base.color);
+        let rgba = renderer::Headless::screenshot(
+            &mut renderer,
+            Size::new(W, H),
+            1.0,
+            theme.palette().background.base.color,
+        );
 
         // Coalesce a frame identical to the previous one into extra delay.
         match &mut pending {

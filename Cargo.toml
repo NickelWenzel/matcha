@@ -20,12 +20,10 @@ matcha-core = { path = "crates/matcha-core", version = "0.4.0", default-features
 matcha-lsp = { path = "crates/matcha-lsp", version = "0.4.0" }
 
 # Track iced's git master. The requirements in matcha-iced are `0.15.0-dev`
-# to match it; the dev-dep sub-crates are patched to the same source so their
-# types unify with the ones `iced` re-exports.
+# to match it; the dev-dependency `iced_runtime` is patched to the same source so
+# its types unify with the ones `iced` re-exports.
 [patch.crates-io]
 iced = { git = "https://github.com/iced-rs/iced", rev = "10e9b995eb5af74dbac08ed62b01971fe7e495b2" }
-iced_renderer = { git = "https://github.com/iced-rs/iced", rev = "10e9b995eb5af74dbac08ed62b01971fe7e495b2" }
-iced_tiny_skia = { git = "https://github.com/iced-rs/iced", rev = "10e9b995eb5af74dbac08ed62b01971fe7e495b2" }
 iced_runtime = { git = "https://github.com/iced-rs/iced", rev = "10e9b995eb5af74dbac08ed62b01971fe7e495b2" }
 
 # Backtraces keep file and line. For a debugger, `CARGO_PROFILE_DEV_DEBUG=full` brings variables back.
